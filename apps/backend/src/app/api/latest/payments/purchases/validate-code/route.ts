@@ -1,5 +1,5 @@
 import { SubscriptionStatus } from "@/generated/prisma/client";
-import { productToInlineProduct } from "@/lib/payments";
+import { getProductWithAccessiblePrices, getPurchaseCodeAccessType, productToInlineProduct } from "@/lib/payments";
 import { getOwnedProductsForCustomer } from "@/lib/payments/customer-data";
 import type { ProductSnapshot } from "@/lib/payments/schema/types";
 import { validateRedirectUrl } from "@/lib/redirect-urls";
@@ -69,7 +69,7 @@ export const POST = createSmartRouteHandler({
     if (body.return_url && !validateRedirectUrl(body.return_url, tenancy)) {
       throw new KnownErrors.RedirectUrlNotWhitelisted(body.return_url);
     }
-    const product = verificationCode.data.product;
+    const product = getProductWithAccessiblePrices(verificationCode.data.product, getPurchaseCodeAccessType(verificationCode.data));
 
     // Compute purchase context info from Bulldozer owned products
     const prisma = await getPrismaClientForTenancy(tenancy);

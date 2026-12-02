@@ -1,5 +1,5 @@
 import { SubscriptionStatus } from "@/generated/prisma/client";
-import { assertFreeTrialAllowedForPurchase, getClientSecretFromStripeSubscription, getEffectiveFreeTrial, getStripeTrialPeriodDays, validatePurchaseSession } from "@/lib/payments";
+import { assertFreeTrialAllowedForPurchase, getClientSecretFromStripeSubscription, getEffectiveFreeTrial, getProductWithAccessiblePrices, getPurchaseCodeAccessType, getStripeTrialPeriodDays, validatePurchaseSession } from "@/lib/payments";
 import { bulldozerWriteSubscription } from "@/lib/payments/bulldozer-dual-write";
 import { computeApplicationFeeAmount, getApplicationFeePercentOrUndefined } from "@/lib/payments/platform-fees";
 import { upsertProductVersion } from "@/lib/product-versions";
@@ -79,13 +79,14 @@ export const POST = createSmartRouteHandler({
       throw new StatusError(400, "This purchase link is no longer valid. Please request a new one and try again.");
     }
     const stripe = await getStripeForAccount({ accountId: data.stripeAccountId });
+    const purchaseProduct = getProductWithAccessiblePrices(data.product, getPurchaseCodeAccessType(data));
     const prisma = await getPrismaClientForTenancy(tenancy);
     const { selectedPrice, conflictingSubscriptions } = await validatePurchaseSession({
       prisma,
       tenancyId: tenancy.id,
-      customerType: data.product.customerType,
+      customerType: purchaseProduct.customerType,
       customerId: data.customerId,
-      product: data.product,
+      product: purchaseProduct,
       productId: data.productId,
       priceId: price_id,
       quantity,
@@ -132,7 +133,7 @@ export const POST = createSmartRouteHandler({
 
     // Price-level freeTrial preferred; product-level is transitional fallback
     // while product-level freeTrial is being deprecated.
-    const effectiveFreeTrial = getEffectiveFreeTrial(data.product, selectedPrice);
+    const effectiveFreeTrial = getEffectiveFreeTrial(purchaseProduct, selectedPrice);
     assertFreeTrialAllowedForPurchase(selectedPrice, effectiveFreeTrial);
     const trialPeriodDays = effectiveFreeTrial != null ? getStripeTrialPeriodDays(effectiveFreeTrial) : undefined;
     const shouldExpectSetupIntent = effectiveFreeTrial != null;
@@ -142,7 +143,7 @@ export const POST = createSmartRouteHandler({
       if (conflicting.stripeSubscriptionId) {
         const existingStripeSub = await stripe.subscriptions.retrieve(conflicting.stripeSubscriptionId);
         const existingItem = existingStripeSub.items.data[0];
-        const product = await stripe.products.create({ name: data.product.displayName ?? "Subscription" });
+        const product = await stripe.products.create({ name: purchaseProduct.displayName ?? "Subscription" });
         if (selectedPrice.interval) {
           const applicationFeePercent = getApplicationFeePercentOrUndefined(tenancy.project.id);
           // TODO(default-plans): $0 subs currently piggyback on the Stripe
@@ -241,7 +242,7 @@ export const POST = createSmartRouteHandler({
           productId: data.productId || "",
           productVersionId,
           customerId: data.customerId,
-          customerType: data.product.customerType,
+          customerType: purchaseProduct.customerType,
           purchaseQuantity: String(quantity),
           purchaseKind: "ONE_TIME",
           tenancyId: data.tenancyId,
@@ -265,7 +266,7 @@ export const POST = createSmartRouteHandler({
     }
 
     const product = await stripe.products.create({
-      name: data.product.displayName ?? "Subscription",
+      name: purchaseProduct.displayName ?? "Subscription",
     });
     const applicationFeePercent = getApplicationFeePercentOrUndefined(tenancy.project.id);
     // TODO(default-plans): $0 subs currently piggyback on the Stripe
