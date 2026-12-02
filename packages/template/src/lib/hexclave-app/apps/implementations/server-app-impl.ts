@@ -1192,12 +1192,21 @@ export class _HexclaveServerAppImplIncomplete<HasTokenStore extends boolean, Pro
     return useMemo(() => crud ? this._serverApiKeyFromCrud(crud) : null, [crud]);
   }
   // END_PLATFORM
-  protected async _getUserByApiKey(apiKey: string): Promise<ServerUser | null> {
-    const apiKeyObject = await this._getUserApiKey({ apiKey });
+  protected _filterUserByApiKey(user: ServerUser | null, options: { or?: "return-null" | "anonymous", includeRestricted?: boolean }): ServerUser | null {
+    const includeAnonymous = options.or === "anonymous";
+    const includeRestricted = options.includeRestricted === true || includeAnonymous;
+    if (user === null || (user.isAnonymous && !includeAnonymous) || (user.isRestricted && !includeRestricted)) {
+      return null;
+    }
+    return user;
+  }
+
+  protected async _getUserByApiKey(options: { apiKey: string, or?: "return-null" | "anonymous", includeRestricted?: boolean }): Promise<ServerUser | null> {
+    const apiKeyObject = await this._getUserApiKey({ apiKey: options.apiKey });
     if (apiKeyObject === null) {
       return null;
     }
-    return await this.getServerUserById(apiKeyObject.userId);
+    return this._filterUserByApiKey(await this.getServerUserById(apiKeyObject.userId), options);
   }
 
   protected async _getUserByConvex(ctx: ConvexCtx, includeAnonymous: boolean): Promise<ServerUser | null> {
@@ -1225,12 +1234,12 @@ export class _HexclaveServerAppImplIncomplete<HasTokenStore extends boolean, Pro
   }
   // END_PLATFORM
   // IF_PLATFORM react-like
-  protected _useUserByApiKey(apiKey: string): ServerUser | null {
-    const apiKeyObject = this._useUserApiKey({ apiKey });
+  protected _useUserByApiKey(options: { apiKey: string, or?: "return-null" | "anonymous", includeRestricted?: boolean }): ServerUser | null {
+    const apiKeyObject = this._useUserApiKey({ apiKey: options.apiKey });
     if (apiKeyObject === null) {
       return null;
     }
-    return this.useUserById(apiKeyObject.userId);
+    return this._filterUserByApiKey(this.useUserById(apiKeyObject.userId), options);
   }
   // END_PLATFORM
 
@@ -1262,13 +1271,13 @@ export class _HexclaveServerAppImplIncomplete<HasTokenStore extends boolean, Pro
   async getUser(options: GetCurrentUserOptions<HasTokenStore> & { or: 'anonymous' }): Promise<ProjectCurrentServerUser<ProjectId>>;
   async getUser(options?: GetCurrentUserOptions<HasTokenStore>): Promise<ProjectCurrentServerUser<ProjectId> | null>;
   async getUser(id: string): Promise<ServerUser | null>;
-  async getUser(options: { apiKey: string }): Promise<ServerUser | null>;
+  async getUser(options: { apiKey: string, or?: "return-null" | "anonymous", includeRestricted?: boolean }): Promise<ServerUser | null>;
   async getUser(options: { from: "convex", ctx: ConvexCtx, or?: "return-null" | "anonymous" }): Promise<ServerUser | null>;
-  async getUser(options?: string | GetCurrentUserOptions<HasTokenStore> | { apiKey: string } | { from: "convex", ctx: ConvexCtx }): Promise<ProjectCurrentServerUser<ProjectId> | ServerUser | null> {
+  async getUser(options?: string | GetCurrentUserOptions<HasTokenStore> | { apiKey: string, or?: "return-null" | "anonymous", includeRestricted?: boolean } | { from: "convex", ctx: ConvexCtx }): Promise<ProjectCurrentServerUser<ProjectId> | ServerUser | null> {
     if (typeof options === "string") {
       return await this.getServerUserById(options);
     } else if (typeof options === "object" && "apiKey" in options) {
-      return await this._getUserByApiKey(options.apiKey);
+      return await this._getUserByApiKey(options);
     } else if (typeof options === "object" && "from" in options && options.from as string === "convex") {
       return await this._getUserByConvex(options.ctx, "or" in options && options.or === "anonymous");
     } else {
@@ -1332,13 +1341,13 @@ export class _HexclaveServerAppImplIncomplete<HasTokenStore extends boolean, Pro
   useUser(options: GetCurrentUserOptions<HasTokenStore> & { or: 'anonymous' }): ProjectCurrentServerUser<ProjectId>;
   useUser(options?: GetCurrentUserOptions<HasTokenStore>): ProjectCurrentServerUser<ProjectId> | null;
   useUser(id: string): ServerUser | null;
-  useUser(options: { apiKey: string }): ServerUser | null;
+  useUser(options: { apiKey: string, or?: "return-null" | "anonymous", includeRestricted?: boolean }): ServerUser | null;
   useUser(options: { from: "convex", ctx: ConvexCtx, or?: "return-null" | "anonymous" }): ServerUser | null;
-  useUser(options?: GetCurrentUserOptions<HasTokenStore> | string | { apiKey: string } | { from: "convex", ctx: ConvexCtx }): ProjectCurrentServerUser<ProjectId> | ServerUser | null {
+  useUser(options?: GetCurrentUserOptions<HasTokenStore> | string | { apiKey: string, or?: "return-null" | "anonymous", includeRestricted?: boolean } | { from: "convex", ctx: ConvexCtx }): ProjectCurrentServerUser<ProjectId> | ServerUser | null {
     if (typeof options === "string") {
       return this.useUserById(options);
     } else if (typeof options === "object" && "apiKey" in options) {
-      return this._useUserByApiKey(options.apiKey);
+      return this._useUserByApiKey(options);
     } else if (typeof options === "object" && "from" in options && options.from as string === "convex") {
       return this._useUserByConvex(options.ctx, "or" in options && options.or === "anonymous");
     } else {
