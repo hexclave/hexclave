@@ -529,7 +529,7 @@ export default function PageClient() {
               {jwtSigningAlgorithmError && (
                 <DesignAlert
                   variant="error"
-                  title="Failed to change the signing algorithm"
+                  title="Something went wrong while changing the signing algorithm"
                   description="The change may not have been saved. Reload the page to check the current algorithm, then try again if needed."
                 />
               )}
