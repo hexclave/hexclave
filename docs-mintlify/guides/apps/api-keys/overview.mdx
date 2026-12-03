@@ -961,6 +961,8 @@ The same pattern works for team API keys via `team.useApiKeys()` (client) or `te
 
 This is the core authentication flow: an incoming request includes an API key, and your server needs to know **which user or team** it represents. Pass the plaintext key directly to `hexclaveServerApp.getUser({ apiKey })` or `hexclaveServerApp.getTeam({ apiKey })` - Hexclave validates it and returns the corresponding object, or `null` if the key is invalid, expired, or revoked.
 
+As with `getUser()`, `getUser({ apiKey })` returns `null` when the key's owner is anonymous or restricted (for example, their email isn't verified yet). Pass `includeRestricted: true` to include restricted users, or `or: "anonymous"` to also include anonymous users.
+
 <Tabs>
   <Tab title="Next.js Server">
     ```typescript title="app/api/protected/route.ts"

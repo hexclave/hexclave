@@ -110,6 +110,34 @@ export async function ensureProductIdOrInlineProduct(
   }
 }
 
+/**
+ * Returns the product with only the prices that the given access type may select.
+ * Prices marked `serverOnly` can only be selected by server or admin callers.
+ */
+export function getProductWithAccessiblePrices<P extends { prices: Record<string, { serverOnly?: boolean | null }> }>(
+  product: P,
+  accessType: "client" | "server" | "admin",
+): P {
+  if (accessType !== "client") {
+    return product;
+  }
+  return {
+    ...product,
+    prices: Object.fromEntries(Object.entries(product.prices).filter(([, price]) => price.serverOnly !== true)),
+  };
+}
+
+/**
+ * The access type that created a purchase code. Codes for inline products can only be created by the server;
+ * older codes without this field are treated as client-created.
+ */
+export function getPurchaseCodeAccessType(data: { productId?: string, createdByAccessType?: "client" | "server" | "admin" }): "client" | "server" | "admin" {
+  if (data.createdByAccessType) {
+    return data.createdByAccessType;
+  }
+  return data.productId == null ? "server" : "client";
+}
+
 // ── Legacy functions deleted ──
 // computeLedgerBalanceAtNow, addWhenRepeatedItemWindowTransactions,
 // getItemQuantityForCustomerLegacy, Subscription type, getSubscriptions,

@@ -36,13 +36,13 @@ import { EmailDeliveryInfo, SendEmailOptions } from "../../email";
 import { NotificationCategory } from "../../notification-categories";
 import { scopePasskeyRegistrationToHostname } from "../../passkey-rp-id";
 import { AdminProjectPermissionDefinition, AdminTeamPermission, AdminTeamPermissionDefinition } from "../../permissions";
-import { EditableTeamMemberProfile, ReceivedTeamInvitation, SentTeamInvitation, ServerListTeamsOptions, ServerListUsersOptions, ServerTeam, ServerTeamCreateOptions, ServerTeamUpdateOptions, ServerTeamUser, Team, serverTeamCreateOptionsToCrud, serverTeamUpdateOptionsToCrud } from "../../teams";
+import { EditableTeamMemberProfile, ReceivedTeamInvitation, SentTeamInvitation, ServerListTeamsOptions, ServerListUsersOptions, ServerTeam, ServerTeamCreateOptions, ServerTeamUpdateOptions, ServerTeamUser, Team, TeamList, serverTeamCreateOptionsToCrud, serverTeamUpdateOptionsToCrud, teamListFromCrud } from "../../teams";
 import { ProjectCurrentServerUser, ServerOAuthProvider, ServerUser, ServerUserCreateOptions, ServerUserUpdateOptions, serverUserCreateOptionsToCrud, serverUserUpdateOptionsToCrud, withUserDestructureGuard } from "../../users";
 import { StackServerAppConstructorOptions } from "../interfaces/server-app";
 import { _HexclaveClientAppImplIncomplete } from "./client-app-impl";
 import { clientVersion, createCache, createCacheBySession, getDefaultExtraRequestHeaders, getDefaultProjectId, getDefaultPublishableClientKey, getDefaultSecretServerKey, resolveApiUrls, resolveConstructorOptions } from "./common";
 
-import { useAsyncCache } from "./common"; // THIS_LINE_PLATFORM react-like
+import { useAsyncCache, useTeamInUserTeams } from "./common"; // THIS_LINE_PLATFORM react-like
 
 export class _HexclaveServerAppImplIncomplete<HasTokenStore extends boolean, ProjectId extends string> extends _HexclaveClientAppImplIncomplete<HasTokenStore, ProjectId> {
   declare protected _interface: HexclaveServerInterface;
@@ -105,10 +105,15 @@ export class _HexclaveServerAppImplIncomplete<HasTokenStore extends boolean, Pro
     }
   });
 
+  protected async _refreshServerTeams(options?: { userId?: string }) {
+    await this._serverTeamsCache.refreshWhere(([userId]) =>
+      options?.userId == null || userId === options.userId || userId === undefined);
+  }
+
   protected async _refreshTeamMembership(teamId: string, userId: string) {
     await Promise.all([
       this._serverTeamMemberProfilesCache.refresh([teamId]),
-      this._serverTeamsCache.refreshWhere(([u]) => u === userId || u === undefined),
+      this._refreshServerTeams({ userId }),
       this._serverUsersCache.refreshWhere((key) => key[8] === teamId),
     ]);
   }
@@ -720,33 +725,26 @@ export class _HexclaveServerAppImplIncomplete<HasTokenStore extends boolean, Pro
       // Unlike the app-level getTeam/useTeam (which fetch any team by id),
       // the user-scoped variants search the user's own team list on purpose:
       // they must return null for teams the user is not a member of, and some
-      // callers rely on that as a membership check.
+      // callers rely on that as a membership check. The unfiltered list is
+      // capped by the backend, so we filter it on the team ID (the `query`
+      // param exact-matches team IDs) rather than searching the full list.
       async getTeam(teamId: string) {
-        const teams = await this.listTeams();
+        const teams = await this.listTeams({ query: teamId });
         return teams.find((t) => t.id === teamId) ?? null;
       },
       // IF_PLATFORM react-like
       useTeam(teamId: string) {
-        const teams = this.useTeams();
-        return useMemo(() => {
-          return teams.find((t) => t.id === teamId) ?? null;
-        }, [teams, teamId]);
+        return useTeamInUserTeams((options) => this.useTeams(options), teamId);
       },
       // END_PLATFORM
-      async listTeams(options?: ServerListTeamsOptions): Promise<ServerTeam[] & { nextCursor: string | null }> {
+      async listTeams(options?: ServerListTeamsOptions): Promise<TeamList<ServerTeam>> {
         const result = Result.orThrow(await app._serverTeamsCache.getOrWait([crud.id, options?.orderBy, options?.desc, options?.cursor, options?.limit, options?.query] as const, "write-only"));
-        const teams: any = result.items.map((t) => app._serverTeamFromCrud(t));
-        teams.nextCursor = result.pagination?.next_cursor ?? null;
-        return teams as any;
+        return teamListFromCrud(result, (t) => app._serverTeamFromCrud(t));
       },
       // IF_PLATFORM react-like
-      useTeams(options?: ServerListTeamsOptions): ServerTeam[] & { nextCursor: string | null } {
+      useTeams(options?: ServerListTeamsOptions): TeamList<ServerTeam> {
         const result = useAsyncCache(app._serverTeamsCache, [crud.id, options?.orderBy, options?.desc, options?.cursor, options?.limit, options?.query] as const, "user.useTeams()");
-        return useMemo(() => {
-          const teams: any = result.items.map((t) => app._serverTeamFromCrud(t));
-          teams.nextCursor = result.pagination?.next_cursor ?? null;
-          return teams as any;
-        }, [result]);
+        return useMemo(() => teamListFromCrud(result, (t) => app._serverTeamFromCrud(t)), [result]);
       },
       // END_PLATFORM
       createTeam: async (data: Omit<ServerTeamCreateOptions, "creatorUserId">) => {
@@ -754,7 +752,7 @@ export class _HexclaveServerAppImplIncomplete<HasTokenStore extends boolean, Pro
           creatorUserId: crud.id,
           ...data,
         }));
-        await app._serverTeamsCache.refreshWhere(() => true);
+        await app._refreshServerTeams();
         await app._updateServerUser(crud.id, { selectedTeamId: team.id });
         return app._serverTeamFromCrud(team);
       },
@@ -1046,7 +1044,7 @@ export class _HexclaveServerAppImplIncomplete<HasTokenStore extends boolean, Pro
         await app._interface.updateServerTeam(crud.id, serverTeamUpdateOptionsToCrud(update));
         await Promise.all([
           app._serverTeamCache.refresh([crud.id]),
-          app._serverTeamsCache.refreshWhere(() => true),
+          app._refreshServerTeams(),
           app._serverUsersCache.refreshWhere(() => true),
         ]);
       },
@@ -1054,7 +1052,7 @@ export class _HexclaveServerAppImplIncomplete<HasTokenStore extends boolean, Pro
         await app._interface.deleteServerTeam(crud.id);
         await Promise.all([
           app._serverTeamCache.refresh([crud.id]),
-          app._serverTeamsCache.refreshWhere(() => true),
+          app._refreshServerTeams(),
           app._serverUsersCache.refreshWhere(() => true),
         ]);
       },
@@ -1194,12 +1192,21 @@ export class _HexclaveServerAppImplIncomplete<HasTokenStore extends boolean, Pro
     return useMemo(() => crud ? this._serverApiKeyFromCrud(crud) : null, [crud]);
   }
   // END_PLATFORM
-  protected async _getUserByApiKey(apiKey: string): Promise<ServerUser | null> {
-    const apiKeyObject = await this._getUserApiKey({ apiKey });
+  protected _filterUserByApiKey(user: ServerUser | null, options: { or?: "return-null" | "anonymous", includeRestricted?: boolean }): ServerUser | null {
+    const includeAnonymous = options.or === "anonymous";
+    const includeRestricted = options.includeRestricted === true || includeAnonymous;
+    if (user === null || (user.isAnonymous && !includeAnonymous) || (user.isRestricted && !includeRestricted)) {
+      return null;
+    }
+    return user;
+  }
+
+  protected async _getUserByApiKey(options: { apiKey: string, or?: "return-null" | "anonymous", includeRestricted?: boolean }): Promise<ServerUser | null> {
+    const apiKeyObject = await this._getUserApiKey({ apiKey: options.apiKey });
     if (apiKeyObject === null) {
       return null;
     }
-    return await this.getServerUserById(apiKeyObject.userId);
+    return this._filterUserByApiKey(await this.getServerUserById(apiKeyObject.userId), options);
   }
 
   protected async _getUserByConvex(ctx: ConvexCtx, includeAnonymous: boolean): Promise<ServerUser | null> {
@@ -1227,12 +1234,12 @@ export class _HexclaveServerAppImplIncomplete<HasTokenStore extends boolean, Pro
   }
   // END_PLATFORM
   // IF_PLATFORM react-like
-  protected _useUserByApiKey(apiKey: string): ServerUser | null {
-    const apiKeyObject = this._useUserApiKey({ apiKey });
+  protected _useUserByApiKey(options: { apiKey: string, or?: "return-null" | "anonymous", includeRestricted?: boolean }): ServerUser | null {
+    const apiKeyObject = this._useUserApiKey({ apiKey: options.apiKey });
     if (apiKeyObject === null) {
       return null;
     }
-    return this.useUserById(apiKeyObject.userId);
+    return this._filterUserByApiKey(this.useUserById(apiKeyObject.userId), options);
   }
   // END_PLATFORM
 
@@ -1264,13 +1271,13 @@ export class _HexclaveServerAppImplIncomplete<HasTokenStore extends boolean, Pro
   async getUser(options: GetCurrentUserOptions<HasTokenStore> & { or: 'anonymous' }): Promise<ProjectCurrentServerUser<ProjectId>>;
   async getUser(options?: GetCurrentUserOptions<HasTokenStore>): Promise<ProjectCurrentServerUser<ProjectId> | null>;
   async getUser(id: string): Promise<ServerUser | null>;
-  async getUser(options: { apiKey: string }): Promise<ServerUser | null>;
+  async getUser(options: { apiKey: string, or?: "return-null" | "anonymous", includeRestricted?: boolean }): Promise<ServerUser | null>;
   async getUser(options: { from: "convex", ctx: ConvexCtx, or?: "return-null" | "anonymous" }): Promise<ServerUser | null>;
-  async getUser(options?: string | GetCurrentUserOptions<HasTokenStore> | { apiKey: string } | { from: "convex", ctx: ConvexCtx }): Promise<ProjectCurrentServerUser<ProjectId> | ServerUser | null> {
+  async getUser(options?: string | GetCurrentUserOptions<HasTokenStore> | { apiKey: string, or?: "return-null" | "anonymous", includeRestricted?: boolean } | { from: "convex", ctx: ConvexCtx }): Promise<ProjectCurrentServerUser<ProjectId> | ServerUser | null> {
     if (typeof options === "string") {
       return await this.getServerUserById(options);
     } else if (typeof options === "object" && "apiKey" in options) {
-      return await this._getUserByApiKey(options.apiKey);
+      return await this._getUserByApiKey(options);
     } else if (typeof options === "object" && "from" in options && options.from as string === "convex") {
       return await this._getUserByConvex(options.ctx, "or" in options && options.or === "anonymous");
     } else {
@@ -1334,13 +1341,13 @@ export class _HexclaveServerAppImplIncomplete<HasTokenStore extends boolean, Pro
   useUser(options: GetCurrentUserOptions<HasTokenStore> & { or: 'anonymous' }): ProjectCurrentServerUser<ProjectId>;
   useUser(options?: GetCurrentUserOptions<HasTokenStore>): ProjectCurrentServerUser<ProjectId> | null;
   useUser(id: string): ServerUser | null;
-  useUser(options: { apiKey: string }): ServerUser | null;
+  useUser(options: { apiKey: string, or?: "return-null" | "anonymous", includeRestricted?: boolean }): ServerUser | null;
   useUser(options: { from: "convex", ctx: ConvexCtx, or?: "return-null" | "anonymous" }): ServerUser | null;
-  useUser(options?: GetCurrentUserOptions<HasTokenStore> | string | { apiKey: string } | { from: "convex", ctx: ConvexCtx }): ProjectCurrentServerUser<ProjectId> | ServerUser | null {
+  useUser(options?: GetCurrentUserOptions<HasTokenStore> | string | { apiKey: string, or?: "return-null" | "anonymous", includeRestricted?: boolean } | { from: "convex", ctx: ConvexCtx }): ProjectCurrentServerUser<ProjectId> | ServerUser | null {
     if (typeof options === "string") {
       return this.useUserById(options);
     } else if (typeof options === "object" && "apiKey" in options) {
-      return this._useUserByApiKey(options.apiKey);
+      return this._useUserByApiKey(options);
     } else if (typeof options === "object" && "from" in options && options.from as string === "convex") {
       return this._useUserByConvex(options.ctx, "or" in options && options.or === "anonymous");
     } else {
@@ -1553,25 +1560,19 @@ export class _HexclaveServerAppImplIncomplete<HasTokenStore extends boolean, Pro
   async createTeam(data: ServerTeamCreateOptions): Promise<ServerTeam> {
     const team = await this._interface.createServerTeam(serverTeamCreateOptionsToCrud(data));
     await this._serverTeamCache.refresh([team.id]);
-    await this._serverTeamsCache.refreshWhere(() => true);
+    await this._refreshServerTeams();
     return this._serverTeamFromCrud(team);
   }
 
-  async listTeams(options?: ServerListTeamsOptions): Promise<ServerTeam[] & { nextCursor: string | null }> {
+  async listTeams(options?: ServerListTeamsOptions): Promise<TeamList<ServerTeam>> {
     const crud = Result.orThrow(await this._serverTeamsCache.getOrWait([undefined, options?.orderBy, options?.desc, options?.cursor, options?.limit, options?.query] as const, "write-only"));
-    const teams: any = crud.items.map((t) => this._serverTeamFromCrud(t));
-    teams.nextCursor = crud.pagination?.next_cursor ?? null;
-    return teams as any;
+    return teamListFromCrud(crud, (t) => this._serverTeamFromCrud(t));
   }
 
   // IF_PLATFORM react-like
-  useTeams(options?: ServerListTeamsOptions): ServerTeam[] & { nextCursor: string | null } {
+  useTeams(options?: ServerListTeamsOptions): TeamList<ServerTeam> {
     const crud = useAsyncCache(this._serverTeamsCache, [undefined, options?.orderBy, options?.desc, options?.cursor, options?.limit, options?.query] as const, "serverApp.useTeams()");
-    return useMemo(() => {
-      const teams: any = crud.items.map((t) => this._serverTeamFromCrud(t));
-      teams.nextCursor = crud.pagination?.next_cursor ?? null;
-      return teams as any;
-    }, [crud]);
+    return useMemo(() => teamListFromCrud(crud, (t) => this._serverTeamFromCrud(t)), [crud]);
   }
   // END_PLATFORM
 
