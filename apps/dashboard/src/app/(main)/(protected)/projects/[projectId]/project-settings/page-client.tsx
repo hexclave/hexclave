@@ -530,7 +530,7 @@ export default function PageClient() {
                 <DesignAlert
                   variant="error"
                   title="Failed to change the signing algorithm"
-                  description="The algorithm was not changed. Please try again."
+                  description="The change may not have been saved. Reload the page to check the current algorithm, then try again if needed."
                 />
               )}
               <p>

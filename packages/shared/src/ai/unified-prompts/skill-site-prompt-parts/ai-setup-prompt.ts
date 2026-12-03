@@ -315,10 +315,10 @@ function getRestBackendSetupPrompt(kind: "python" | "rest-api") {
     : "Use this option when your backend is not JavaScript/TypeScript or Python, or when you want to call Hexclave over plain HTTP.";
   const dependencyStep = isPython ? deindent`
     <Step title="Install backend dependencies">
-      Install \`requests\` for REST API verification. If you want to use JWT verification, also install \`PyJWT[crypto]\`.
+      Install \`requests\` for REST API verification. If you want to use JWT verification, also install \`PyJWT[crypto]\` (version 2.9.0 or later).
 
       \`\`\`sh
-      pip install requests PyJWT[crypto]
+      pip install requests "PyJWT[crypto]>=2.9.0"
       \`\`\`
     </Step>
   ` : "";

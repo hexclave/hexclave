@@ -93,7 +93,8 @@ export async function verifyJWT(options: {
   const alg = decodeJwtAlgorithm(options.jwt);
   const allowedAlgorithms = options.allowedAlgorithms ?? ["ES256"];
   if (!isJwtSigningAlgorithm(alg) || !allowedAlgorithms.includes(alg)) {
-    throw new JOSEAlgNotAllowed(`JWT algorithm is not allowed: ${alg}`);
+    // `alg` is untrusted and may not even be a string, so it is deliberately not part of the message
+    throw new JOSEAlgNotAllowed("JWT algorithm is not allowed");
   }
 
   const jwkSet = jose.createLocalJWKSet(await getPublicJwkSet(await getPrivateJwks({ audience, algorithm: alg })));
