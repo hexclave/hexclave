@@ -10,7 +10,7 @@ import { generateSecureRandomString } from '@hexclave/shared/dist/utils/crypto';
 import { getEnvVariable } from '@hexclave/shared/dist/utils/env';
 import { captureError, HexclaveAssertionError, throwErr } from '@hexclave/shared/dist/utils/errors';
 import { getPrivateJwks, getPublicJwkSet, signJWT, verifyJWT } from '@hexclave/shared/dist/utils/jwt';
-import { ecJwtSigningAlgorithms, isJwtSigningAlgorithm, isRsaJwtSigningAlgorithm, type JwtSigningAlgorithm } from '@hexclave/shared/dist/utils/jwt-algorithms';
+import { defaultJwtSigningAlgorithm, ecJwtSigningAlgorithms, isJwtSigningAlgorithm, isRsaJwtSigningAlgorithm, type JwtSigningAlgorithm } from '@hexclave/shared/dist/utils/jwt-algorithms';
 import { Result } from '@hexclave/shared/dist/utils/results';
 import { traceSpan } from '@hexclave/shared/dist/utils/telemetry';
 import { turnstileResultValues } from '@hexclave/shared/dist/utils/turnstile';
@@ -132,7 +132,10 @@ async function getProjectJwtSigningInfo(projectId: string): Promise<ProjectJwtSi
   const nestedProject = override.project;
   const hasConfiguredAlgorithm = override["project.jwtSigningAlgorithm"] != null
     || (typeof nestedProject === "object" && nestedProject !== null && (nestedProject as Record<string, unknown>).jwtSigningAlgorithm != null);
-  return { algorithm: projectConfig.project.jwtSigningAlgorithm, hasConfiguredAlgorithm };
+  const algorithm = projectConfig.project.jwtSigningAlgorithm;
+  // The two queries may see different snapshots of the config; a non-default algorithm always counts as configured, so
+  // the result is consistent either way.
+  return { algorithm, hasConfiguredAlgorithm: hasConfiguredAlgorithm || algorithm !== defaultJwtSigningAlgorithm };
 }
 
 function isAlgorithmAcceptedForProject(algorithm: JwtSigningAlgorithm, info: ProjectJwtSigningInfo): boolean {
