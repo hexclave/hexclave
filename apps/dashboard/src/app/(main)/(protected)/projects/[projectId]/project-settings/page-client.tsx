@@ -502,11 +502,19 @@ export default function PageClient() {
             title="Change signing algorithm"
             okButton={{
               label: "Change algorithm",
+              props: { disabled: isSavingJwtSigningAlgorithm },
               onClick: async () => {
-                if (pendingJwtSigningAlgorithm === null) return;
+                if (pendingJwtSigningAlgorithm === null || isSavingJwtSigningAlgorithm) return "prevent-close";
                 setIsSavingJwtSigningAlgorithm(true);
                 try {
                   await project.update({ jwtSigningAlgorithm: pendingJwtSigningAlgorithm });
+                } catch (error) {
+                  toast({
+                    title: "Failed to change the signing algorithm",
+                    description: error instanceof Error ? error.message : undefined,
+                    variant: "destructive",
+                  });
+                  return "prevent-close";
                 } finally {
                   setIsSavingJwtSigningAlgorithm(false);
                 }
