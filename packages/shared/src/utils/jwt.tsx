@@ -1,11 +1,13 @@
 import crypto from "crypto";
 import elliptic from "elliptic";
 import * as jose from "jose";
-import { JOSEError } from "jose/errors";
+import { JOSEAlgNotAllowed, JOSEError } from "jose/errors";
 import { encodeBase64Url } from "./bytes";
 import { getEnvVariable } from "./env";
 import { HexclaveAssertionError, errorToNiceString } from "./errors";
 import { globalVar } from "./globals";
+import { defaultJwtSigningAlgorithm, ecJwtSigningAlgorithms, isJwtSigningAlgorithm, type JwtSigningAlgorithm } from "./jwt-algorithms";
+import { deriveEcPrivateJwk, deriveRsaPrivateJwk, type EcPrivateJwk, type RsaPrivateJwk } from "./jwt-key-derivation";
 import { pick } from "./objects";
 import { Result } from "./results";
 import { nicify } from "./strings";
@@ -40,15 +42,17 @@ export async function signJWT(options: {
   audience: string,
   payload: any,
   expirationTime?: string | Date,
+  algorithm?: JwtSigningAlgorithm,
 }) {
-  const privateJwks = await getPrivateJwks({ audience: options.audience });
-  const privateKey = await jose.importJWK(privateJwks[0]);
+  const privateJwks = await getPrivateJwks({ audience: options.audience, algorithm: options.algorithm });
+  const signingJwk = privateJwks[0];
+  const privateKey = await jose.importJWK(signingJwk, signingJwk.alg);
   const expirationTime = options.expirationTime instanceof Date
     ? Math.floor(options.expirationTime.getTime() / 1000)
     : options.expirationTime;
 
   return await new jose.SignJWT(options.payload)
-    .setProtectedHeader({ alg: "ES256", kid: privateJwks[0].kid })
+    .setProtectedHeader({ alg: signingJwk.alg, kid: signingJwk.kid })
     .setIssuer(options.issuer)
     .setIssuedAt()
     .setAudience(options.audience)
@@ -56,9 +60,16 @@ export async function signJWT(options: {
     .sign(privateKey);
 }
 
+/**
+ * Verifies a JWT signed by `signJWT`.
+ *
+ * `allowedAlgorithms` defaults to the EC algorithms. RSA keys are expensive to derive, so callers should only allow an
+ * RSA algorithm once they know that the token's audience actually uses it.
+ */
 export async function verifyJWT(options: {
   allowedIssuers: string[],
   jwt: string,
+  allowedAlgorithms?: readonly JwtSigningAlgorithm[],
 }) {
   const decodedJwt = jose.decodeJwt(options.jwt);
   const audience = decodedJwt.aud;
@@ -66,20 +77,19 @@ export async function verifyJWT(options: {
     throw new JOSEError("Invalid JWT audience");
   }
 
-  const jwkSet = jose.createLocalJWKSet(await getPublicJwkSet(await getPrivateJwks({ audience })));
-  const verified = await jose.jwtVerify(options.jwt, jwkSet, { issuer: options.allowedIssuers });
+  const { alg } = jose.decodeProtectedHeader(options.jwt);
+  const allowedAlgorithms = options.allowedAlgorithms ?? ecJwtSigningAlgorithms;
+  if (!isJwtSigningAlgorithm(alg) || !allowedAlgorithms.includes(alg)) {
+    throw new JOSEAlgNotAllowed(`JWT algorithm is not allowed: ${alg}`);
+  }
+
+  const jwkSet = jose.createLocalJWKSet(await getPublicJwkSet(await getPrivateJwks({ audience, algorithm: alg })));
+  const verified = await jose.jwtVerify(options.jwt, jwkSet, { issuer: options.allowedIssuers, algorithms: [alg] });
   return verified.payload;
 }
 
-export type PrivateJwk = {
-  kty: "EC",
-  alg: "ES256",
-  crv: "P-256",
-  kid: string,
-  d: string,
-  x: string,
-  y: string,
-};
+export type { EcPrivateJwk, RsaPrivateJwk };
+export type PrivateJwk = EcPrivateJwk | RsaPrivateJwk;
 async function getPrivateJwkFromDerivedSecret(derivedSecret: string, kid: string): Promise<PrivateJwk> {
   const secretHash = await globalVar.crypto.subtle.digest("SHA-256", jose.base64url.decode(derivedSecret));
   const priv = new Uint8Array(secretHash);
@@ -94,17 +104,23 @@ async function getPrivateJwkFromDerivedSecret(derivedSecret: string, kid: string
     alg: 'ES256',
     kid: kid,
     d: encodeBase64Url(priv),
-    x: encodeBase64Url(publicKey.getX().toBuffer()),
-    y: encodeBase64Url(publicKey.getY().toBuffer()),
+    // coordinates must be zero-padded to the full field size (RFC 7518, section 6.2.1.2); some libraries reject
+    // shorter values
+    x: encodeBase64Url(publicKey.getX().toArrayLike(Buffer, "be", 32)),
+    y: encodeBase64Url(publicKey.getY().toArrayLike(Buffer, "be", 32)),
   };
 }
 
+const rsaPrivateJwkCache = new Map<string, Promise<RsaPrivateJwk>>();
+const maxRsaPrivateJwkCacheSize = 1000;
+
 /**
- * Returns a list of valid private JWKs for the given audience, with the first one taking precedence when signing new
- * JWTs.
+ * Returns a list of valid private JWKs for the given audience and algorithm (ES256 by default), with the first one
+ * taking precedence when signing new JWTs.
  */
 export async function getPrivateJwks(options: {
   audience: string,
+  algorithm?: JwtSigningAlgorithm,
 }): Promise<PrivateJwk[]> {
   const getHashOfJwkInfo = (type: string) => jose.base64url.encode(
     crypto
@@ -117,6 +133,28 @@ export async function getPrivateJwks(options: {
   // NOTE (Hexclave rebrand): do NOT rename these "stack-*" literals. They are hashed into the
   // per-audience JWT signing secret and key id (kid); renaming them would rotate every project's
   // JWKS and invalidate all already-issued access tokens. Internal constants, never user-visible.
+  const algorithm = options.algorithm ?? defaultJwtSigningAlgorithm;
+  if (algorithm !== "ES256") {
+    // Keys for the other algorithms are derived from separate, algorithm-specific secrets so that no two algorithms
+    // ever share key material.
+    const seed = jose.base64url.decode(getHashOfJwkInfo(`hexclave-jwk-audience-secret:${algorithm}`));
+    const kid = getHashOfJwkInfo(`hexclave-jwk-kid:${algorithm}`).slice(0, 12);
+    if (algorithm === "ES384" || algorithm === "ES512") {
+      return [deriveEcPrivateJwk({ seed, algorithm, kid })];
+    }
+    const cacheKey = `${algorithm}:${kid}:${jose.base64url.encode(seed)}`;
+    let cached = rsaPrivateJwkCache.get(cacheKey);
+    if (!cached) {
+      cached = deriveRsaPrivateJwk({ seed, algorithm, kid });
+      cached.catch(() => rsaPrivateJwkCache.delete(cacheKey));
+      if (rsaPrivateJwkCache.size >= maxRsaPrivateJwkCacheSize) {
+        rsaPrivateJwkCache.delete(rsaPrivateJwkCache.keys().next().value!);
+      }
+      rsaPrivateJwkCache.set(cacheKey, cached);
+    }
+    return [await cached];
+  }
+
   const perAudienceSecret = getHashOfJwkInfo("stack-jwk-audience-secret");
   const perAudienceKid = getHashOfJwkInfo("stack-jwk-kid").slice(0, 12);
 
@@ -131,17 +169,16 @@ export async function getPrivateJwks(options: {
   ];
 }
 
-export type PublicJwk = {
-  kty: "EC",
-  alg: "ES256",
-  crv: "P-256",
-  kid: string,
-  x: string,
-  y: string,
-};
-export async function getPublicJwkSet(privateJwks: PrivateJwk[]): Promise<{ keys: PublicJwk[] }> {
+export type EcPublicJwk = Pick<EcPrivateJwk, "kty" | "alg" | "crv" | "x" | "y" | "kid">;
+export type RsaPublicJwk = Pick<RsaPrivateJwk, "kty" | "alg" | "n" | "e" | "kid">;
+export type PublicJwk = EcPublicJwk | RsaPublicJwk;
+type PublicJwkOf<T extends PrivateJwk> = T extends RsaPrivateJwk ? RsaPublicJwk : EcPublicJwk;
+
+export async function getPublicJwkSet<T extends PrivateJwk>(privateJwks: T[]): Promise<{ keys: PublicJwkOf<T>[] }> {
   return {
-    keys: privateJwks.map(jwk => pick(jwk, ["kty", "alg", "crv", "x", "y", "kid"])),
+    keys: privateJwks.map((jwk) => (jwk.kty === "RSA"
+      ? pick(jwk, ["kty", "alg", "n", "e", "kid"])
+      : pick(jwk, ["kty", "alg", "crv", "x", "y", "kid"])) as PublicJwkOf<T>),
   };
 }
 
@@ -171,3 +208,18 @@ export function oldGetKid(options: {
       .digest()
   ).slice(0, 12);
 }
+
+import.meta.vitest?.test("ES256 JWKs always use full-length coordinates", async ({ expect }) => {
+  const originalSecret = process.env.STACK_SERVER_SECRET;
+  process.env.STACK_SERVER_SECRET = jose.base64url.encode("test secret for JWK padding");
+  try {
+    for (let i = 0; i < 500; i++) {
+      for (const jwk of await getPrivateJwks({ audience: `audience-${i}` })) {
+        if (jwk.kty !== "EC") throw new Error("Expected an EC key");
+        expect([jwk.x, jwk.y, jwk.d].map((value) => jose.base64url.decode(value).length)).toEqual([32, 32, 32]);
+      }
+    }
+  } finally {
+    process.env.STACK_SERVER_SECRET = originalSecret;
+  }
+});

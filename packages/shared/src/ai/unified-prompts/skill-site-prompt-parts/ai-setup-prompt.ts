@@ -342,7 +342,7 @@ function getRestBackendSetupPrompt(kind: "python" | "rest-api") {
             payload = jwt.decode(
                 access_token,
                 signing_key.key,
-                algorithms=["ES256"],
+                algorithms=[signing_key.algorithm_name],
                 audience=os.environ["HEXCLAVE_PROJECT_ID"],
             )
             return payload["sub"]
@@ -354,7 +354,7 @@ function getRestBackendSetupPrompt(kind: "python" | "rest-api") {
     1. Read the access token from the \`x-stack-access-token\` header.
     2. Fetch the JWKS from:
        https://api.hexclave.com/api/v1/projects/<your-project-id>/.well-known/jwks.json
-    3. Verify the JWT signature with an ES256-capable JWT library.
+    3. Verify the JWT signature with the algorithm of the matching JWKS key (ES256 unless the project is configured otherwise).
     4. Verify the token audience is your Hexclave project ID.
     5. Use the \`sub\` claim as the authenticated user ID.
     6. Reject the request if any verification step fails.

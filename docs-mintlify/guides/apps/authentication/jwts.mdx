@@ -24,7 +24,7 @@ Hexclave JWTs contain standardized headers and claims that power authentication 
 
 ### Header
 
-* **`alg`**: Always `ES256`
+* **`alg`**: The signing algorithm configured for your project, `ES256` by default (see [Signing Algorithms](#signing-algorithms))
 * **`kid`**: Identifies which public key from the JWKS should be used for verification
 
 ### Standard Claims
@@ -228,6 +228,22 @@ const { payload } = await jose.jwtVerify(token, jwks, {
 * Private keys are deterministically derived from your project ID, optional anonymous audience, and the `STACK_SERVER_SECRET` environment variable. This means no key material is ever stored in the database.
 * The JWKS currently exposes both the latest key pair and a legacy compatibility key. Verification libraries automatically pick the correct key by matching the `kid` provided in the JWT header.
 * Tokens are always signed server-side; client SDKs never receive the private keys.
+
+### Signing Algorithms
+
+Each project signs its access tokens with one of the following algorithms, which you can choose in the dashboard under **Project Settings**:
+
+| Algorithm | Key |
+|---|---|
+| `ES256` (default) | ECDSA, P-256 curve |
+| `ES384` | ECDSA, P-384 curve |
+| `ES512` | ECDSA, P-521 curve |
+| `RS256`, `RS384`, `RS512` | RSA, 3072-bit key |
+
+* Don't hardcode the algorithm when verifying tokens. Read it from the matching key in the JWKS instead (`jose.createRemoteJWKSet` does this automatically).
+* The JWKS always includes the `ES256` keys in addition to the keys of the configured algorithm, so tokens issued before a change remain verifiable until they expire.
+* Before changing the algorithm, make sure that every service verifying your tokens supports the new one. For example, Convex only supports `ES256` and `RS256`.
+* Verifiers that cache the JWKS may need to refetch it after a change. Most libraries, including `jose`, do this automatically when they encounter an unknown `kid`.
 
 ## Security Considerations
 

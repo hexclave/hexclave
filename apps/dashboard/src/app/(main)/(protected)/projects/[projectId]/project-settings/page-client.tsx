@@ -15,11 +15,12 @@ import { ActionDialog, Avatar, AvatarFallback, AvatarImage, SimpleTooltip, Switc
 import { useDashboardInternalUser } from "@/lib/dashboard-user";
 import { getPublicEnvVar } from "@/lib/env";
 import type { PushedConfigSource } from "@hexclave/next";
+import { isJwtSigningAlgorithm, jwtSigningAlgorithmDescriptions, jwtSigningAlgorithms } from "@hexclave/shared/dist/utils/jwt-algorithms";
 import { type Team } from "@hexclave/next";
 import { throwErr } from "@hexclave/shared/dist/utils/errors";
 import { runAsynchronouslyWithAlert } from "@hexclave/shared/dist/utils/promises";
 import { urlString } from "@hexclave/shared/dist/utils/urls";
-import { ArrowsLeftRightIcon, BuildingsIcon, GearIcon, GithubLogoIcon, GlobeHemisphereWestIcon, ImageIcon, WarningIcon } from "@phosphor-icons/react";
+import { ArrowsLeftRightIcon, BuildingsIcon, GearIcon, GithubLogoIcon, GlobeHemisphereWestIcon, ImageIcon, KeyIcon, WarningIcon } from "@phosphor-icons/react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import * as yup from "yup";
 import { PageLayout } from "../page-layout";
@@ -58,6 +59,7 @@ export default function PageClient() {
   const hexclaveAdminApp = useAdminApp();
   const project = hexclaveAdminApp.useProject();
   const productionModeErrors = project.useProductionModeErrors();
+  const projectConfig = project.useConfig();
   const user = useDashboardInternalUser();
   const [selectedTeam, setSelectedTeam] = useState<Team | null>(null);
   const [isTransferring, setIsTransferring] = useState(false);
@@ -183,6 +185,27 @@ export default function PageClient() {
           }}
         />
       ),
+    },
+  ];
+
+  const tokenSigningItems: DesignEditableGridItem[] = [
+    {
+      itemKey: "jwt-signing-algorithm",
+      type: "dropdown",
+      icon: <KeyIcon className="h-3.5 w-3.5" />,
+      name: "Signing algorithm",
+      tooltip: "The algorithm used to sign access tokens. Make sure that every service verifying your tokens supports it before changing it.",
+      value: projectConfig.project.jwtSigningAlgorithm,
+      options: jwtSigningAlgorithms.map((algorithm) => ({
+        value: algorithm,
+        label: `${algorithm}${algorithm === "ES256" ? " (default)" : ""} — ${jwtSigningAlgorithmDescriptions[algorithm]}`,
+      })),
+      onUpdate: async (value) => {
+        if (!isJwtSigningAlgorithm(value)) {
+          throw new Error(`Unknown JWT signing algorithm: ${value}`);
+        }
+        await project.update({ jwtSigningAlgorithm: value });
+      },
     },
   ];
 
@@ -450,6 +473,24 @@ export default function PageClient() {
               </ul>
             </DesignAlert>
           )}
+        </div>
+      </DesignCard>
+
+      <DesignCard
+        title="Access Token Signing"
+        subtitle="How the access tokens (JWTs) of this project are signed."
+        icon={KeyIcon}
+        glassmorphic
+      >
+        <div className="space-y-4">
+          <DesignEditableGrid
+            items={tokenSigningItems}
+            columns={1}
+            deferredSave={false}
+          />
+          <p className="text-sm text-muted-foreground">
+            Services that verify tokens with the JWKS endpoint pick up the new keys automatically. Some services only support certain algorithms; for example, Convex only supports ES256 and RS256. <StyledLink href="https://docs.hexclave.com/guides/apps/authentication/jwts#signing-algorithms">Learn more</StyledLink>
+          </p>
         </div>
       </DesignCard>
 

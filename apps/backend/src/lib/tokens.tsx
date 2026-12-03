@@ -1,6 +1,6 @@
 import { usersCrudHandlers } from '@/app/api/latest/users/crud';
 import { withExternalDbSyncUpdate } from '@/lib/external-db-sync';
-import { getPrismaClientForTenancy, globalPrismaClient } from '@/prisma-client';
+import { getPrismaClientForTenancy, globalPrismaClient, rawQuery } from '@/prisma-client';
 import { KnownErrors } from '@hexclave/shared';
 import type { UsersCrud } from "@hexclave/shared/dist/interface/crud/users";
 import type { RestrictedReason } from "@hexclave/shared/dist/schema-fields";
@@ -10,6 +10,7 @@ import { generateSecureRandomString } from '@hexclave/shared/dist/utils/crypto';
 import { getEnvVariable } from '@hexclave/shared/dist/utils/env';
 import { captureError, HexclaveAssertionError, throwErr } from '@hexclave/shared/dist/utils/errors';
 import { getPrivateJwks, getPublicJwkSet, signJWT, verifyJWT } from '@hexclave/shared/dist/utils/jwt';
+import { ecJwtSigningAlgorithms, isRsaJwtSigningAlgorithm, type JwtSigningAlgorithm } from '@hexclave/shared/dist/utils/jwt-algorithms';
 import { Result } from '@hexclave/shared/dist/utils/results';
 import { traceSpan } from '@hexclave/shared/dist/utils/telemetry';
 import { turnstileResultValues } from '@hexclave/shared/dist/utils/turnstile';
@@ -18,6 +19,7 @@ import { JOSEError, JWTExpired } from 'jose/errors';
 import { getEndUserIpInfoForEvent, logEvent, SystemEventTypes } from './events';
 import { getBillingTeamId } from './plan-entitlements';
 import { CLOUD_HOST_PAIRS } from './request-api-url';
+import { getRenderedProjectConfigQuery } from './config';
 import { Tenancy } from './tenancies';
 
 export const MAX_AUTH_SESSION_EXPIRATION_MS = 1000 * 60 * 60 * 24 * 367;
@@ -114,12 +116,27 @@ const getUserType = (isAnonymous: boolean, isRestricted: boolean): UserType => {
   return 'normal';
 };
 
+async function getProjectJwtSigningAlgorithm(projectId: string): Promise<JwtSigningAlgorithm> {
+  const projectConfig = await rawQuery(globalPrismaClient, getRenderedProjectConfigQuery({ projectId }));
+  return projectConfig.project.jwtSigningAlgorithm;
+}
+
 export async function getPublicProjectJwkSet(projectId: string, options: { allowRestricted: boolean, allowAnonymous: boolean }) {
-  const privateJwks = [
-    ...await getPrivateJwks({ audience: getAudience(projectId, 'normal') }),
-    ...options.allowRestricted ? await getPrivateJwks({ audience: getAudience(projectId, 'restricted') }) : [],
-    ...options.allowAnonymous ? await getPrivateJwks({ audience: getAudience(projectId, 'anonymous') }) : [],
+  // ES256 keys are always published, so verifiers keep working with tokens that were issued before a project switched
+  // to another algorithm; the keys of the currently configured algorithm come first.
+  const signingAlgorithm = await getProjectJwtSigningAlgorithm(projectId);
+  const algorithms: JwtSigningAlgorithm[] = signingAlgorithm === "ES256" ? ["ES256"] : [signingAlgorithm, "ES256"];
+  const userTypes: UserType[] = [
+    'normal',
+    ...options.allowRestricted ? ['restricted' as const] : [],
+    ...options.allowAnonymous ? ['anonymous' as const] : [],
   ];
+  const privateJwks = [];
+  for (const algorithm of algorithms) {
+    for (const userType of userTypes) {
+      privateJwks.push(...await getPrivateJwks({ audience: getAudience(projectId, userType), algorithm }));
+    }
+  }
   return await getPublicJwkSet(privateJwks);
 }
 
@@ -146,9 +163,19 @@ export async function decodeAccessToken(accessToken: string, { allowAnonymous, a
         ...(allowAnonymous ? getAllowedIssuers(projectId, 'anonymous') : []),
       ];
 
+      // EC keys are cheap to derive, so tokens signed with any EC algorithm are accepted (this keeps tokens issued
+      // before an algorithm change valid). RSA keys are expensive to derive, so RSA tokens are only accepted if the
+      // project is actually configured to use that algorithm.
+      const { alg } = jose.decodeProtectedHeader(accessToken);
+      const allowedAlgorithms: JwtSigningAlgorithm[] = [...ecJwtSigningAlgorithms];
+      if (isRsaJwtSigningAlgorithm(alg) && await getProjectJwtSigningAlgorithm(projectId) === alg) {
+        allowedAlgorithms.push(alg);
+      }
+
       payload = await verifyJWT({
         allowedIssuers,
         jwt: accessToken,
+        allowedAlgorithms,
       });
     } catch (error) {
       if (error instanceof JWTExpired) {
@@ -285,6 +312,7 @@ async function generateAccessTokenForUser(options: {
     audience: getAudience(options.tenancy.project.id, userType),
     expirationTime: options.expirationTime ?? getEnvVariable("STACK_ACCESS_TOKEN_EXPIRATION_TIME", "10min"),
     payload,
+    algorithm: options.tenancy.config.project.jwtSigningAlgorithm,
   });
 }
 

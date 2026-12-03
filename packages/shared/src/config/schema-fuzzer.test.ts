@@ -16,6 +16,7 @@ const projectSchemaFuzzerConfig = [{
   }],
   project: [{
     requirePublishableClientKey: [true, false],
+    jwtSigningAlgorithm: ["ES256", "ES384", "ES512", "RS256", "RS384", "RS512"],
   }],
 }] satisfies FuzzerConfig<ProjectConfigNormalizedOverride>;
 
