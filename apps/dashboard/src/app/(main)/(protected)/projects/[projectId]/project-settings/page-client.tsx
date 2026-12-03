@@ -17,7 +17,7 @@ import { getPublicEnvVar } from "@/lib/env";
 import type { PushedConfigSource } from "@hexclave/next";
 import { defaultJwtSigningAlgorithm, isJwtSigningAlgorithm, isRsaJwtSigningAlgorithm, jwtSigningAlgorithmDescriptions, jwtSigningAlgorithms, type JwtSigningAlgorithm } from "@hexclave/shared/dist/utils/jwt-algorithms";
 import { type Team } from "@hexclave/next";
-import { throwErr } from "@hexclave/shared/dist/utils/errors";
+import { captureError, throwErr } from "@hexclave/shared/dist/utils/errors";
 import { runAsynchronouslyWithAlert } from "@hexclave/shared/dist/utils/promises";
 import { urlString } from "@hexclave/shared/dist/utils/urls";
 import { ArrowsLeftRightIcon, BuildingsIcon, GearIcon, GithubLogoIcon, GlobeHemisphereWestIcon, ImageIcon, KeyIcon, WarningIcon } from "@phosphor-icons/react";
@@ -64,6 +64,7 @@ export default function PageClient() {
   const [selectedTeam, setSelectedTeam] = useState<Team | null>(null);
   const [pendingJwtSigningAlgorithm, setPendingJwtSigningAlgorithm] = useState<JwtSigningAlgorithm | null>(null);
   const [isSavingJwtSigningAlgorithm, setIsSavingJwtSigningAlgorithm] = useState(false);
+  const [jwtSigningAlgorithmError, setJwtSigningAlgorithmError] = useState(false);
   const [isTransferring, setIsTransferring] = useState(false);
   const [configSource, setConfigSource] = useState<PushedConfigSource | null>(null);
   const [isLoadingSource, setIsLoadingSource] = useState(true);
@@ -497,7 +498,10 @@ export default function PageClient() {
             open={pendingJwtSigningAlgorithm !== null}
             onClose={() => {
               // keep the dialog (and the pending choice) while the change is being saved
-              if (!isSavingJwtSigningAlgorithm) setPendingJwtSigningAlgorithm(null);
+              if (!isSavingJwtSigningAlgorithm) {
+                setPendingJwtSigningAlgorithm(null);
+                setJwtSigningAlgorithmError(false);
+              }
             }}
             title="Change signing algorithm"
             okButton={{
@@ -506,14 +510,12 @@ export default function PageClient() {
               onClick: async () => {
                 if (pendingJwtSigningAlgorithm === null || isSavingJwtSigningAlgorithm) return "prevent-close";
                 setIsSavingJwtSigningAlgorithm(true);
+                setJwtSigningAlgorithmError(false);
                 try {
                   await project.update({ jwtSigningAlgorithm: pendingJwtSigningAlgorithm });
                 } catch (error) {
-                  toast({
-                    title: "Failed to change the signing algorithm",
-                    description: error instanceof Error ? error.message : undefined,
-                    variant: "destructive",
-                  });
+                  captureError("change-jwt-signing-algorithm", error);
+                  setJwtSigningAlgorithmError(true);
                   return "prevent-close";
                 } finally {
                   setIsSavingJwtSigningAlgorithm(false);
@@ -524,6 +526,13 @@ export default function PageClient() {
             cancelButton={{ props: { disabled: isSavingJwtSigningAlgorithm } }}
           >
             <div className="space-y-2 text-sm text-foreground">
+              {jwtSigningAlgorithmError && (
+                <DesignAlert
+                  variant="error"
+                  title="Failed to change the signing algorithm"
+                  description="The algorithm was not changed. Please try again."
+                />
+              )}
               <p>
                 New access tokens will be signed with {pendingJwtSigningAlgorithm} immediately, for every session of this project.
               </p>

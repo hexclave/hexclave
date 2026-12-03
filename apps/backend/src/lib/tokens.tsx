@@ -1,6 +1,6 @@
 import { usersCrudHandlers } from '@/app/api/latest/users/crud';
 import { withExternalDbSyncUpdate } from '@/lib/external-db-sync';
-import { getPrismaClientForTenancy, globalPrismaClient, rawQuery } from '@/prisma-client';
+import { getPrismaClientForTenancy, globalPrismaClient, rawQuery, RawQuery } from '@/prisma-client';
 import { KnownErrors } from '@hexclave/shared';
 import type { UsersCrud } from "@hexclave/shared/dist/interface/crud/users";
 import type { RestrictedReason } from "@hexclave/shared/dist/schema-fields";
@@ -9,7 +9,7 @@ import { AccessTokenPayload } from '@hexclave/shared/dist/sessions';
 import { generateSecureRandomString } from '@hexclave/shared/dist/utils/crypto';
 import { getEnvVariable } from '@hexclave/shared/dist/utils/env';
 import { captureError, HexclaveAssertionError, throwErr } from '@hexclave/shared/dist/utils/errors';
-import { getPrivateJwks, getPublicJwkSet, signJWT, verifyJWT } from '@hexclave/shared/dist/utils/jwt';
+import { decodeJwtAlgorithm, getPrivateJwks, getPublicJwkSet, signJWT, verifyJWT } from '@hexclave/shared/dist/utils/jwt';
 import { defaultJwtSigningAlgorithm, ecJwtSigningAlgorithms, isJwtSigningAlgorithm, isRsaJwtSigningAlgorithm, type JwtSigningAlgorithm } from '@hexclave/shared/dist/utils/jwt-algorithms';
 import { Result } from '@hexclave/shared/dist/utils/results';
 import { traceSpan } from '@hexclave/shared/dist/utils/telemetry';
@@ -124,10 +124,12 @@ type ProjectJwtSigningInfo = {
 };
 
 async function getProjectJwtSigningInfo(projectId: string): Promise<ProjectJwtSigningInfo> {
-  const [projectConfig, override] = await Promise.all([
-    rawQuery(globalPrismaClient, getRenderedProjectConfigQuery({ projectId })),
-    rawQuery(globalPrismaClient, getProjectConfigOverrideQuery({ projectId })) as Promise<Record<string, unknown>>,
-  ]);
+  // one database round trip for both queries
+  const [projectConfigPromise, overridePromise] = await rawQuery(globalPrismaClient, RawQuery.all([
+    getRenderedProjectConfigQuery({ projectId }),
+    getProjectConfigOverrideQuery({ projectId }),
+  ] as const));
+  const [projectConfig, override] = await Promise.all([projectConfigPromise, overridePromise as Promise<Record<string, unknown>>]);
   // overrides may use dot notation or nested objects
   const nestedProject = override.project;
   const hasConfiguredAlgorithm = override["project.jwtSigningAlgorithm"] != null
@@ -170,6 +172,10 @@ async function isAlgorithmAcceptedForProjectCached(projectId: string, algorithm:
   return accepted;
 }
 
+/**
+ * Returns the public JWKS of a project, and how long it may be cached. Projects that have configured a signing
+ * algorithm get a shorter cache lifetime, so verifiers pick up new keys sooner after the algorithm changes.
+ */
 export async function getPublicProjectJwkSet(projectId: string, options: { allowRestricted: boolean, allowAnonymous: boolean }) {
   // The keys of the currently configured algorithm come first. The backend accepts tokens signed with any EC algorithm
   // (so tokens issued before an algorithm change stay valid until they expire), so projects that have ever configured
@@ -186,16 +192,25 @@ export async function getPublicProjectJwkSet(projectId: string, options: { allow
     ...options.allowRestricted ? ['restricted' as const] : [],
     ...options.allowAnonymous ? ['anonymous' as const] : [],
   ];
-  const privateJwks = [];
-  for (const algorithm of algorithms) {
-    for (const userType of userTypes) {
-      privateJwks.push(...await getPrivateJwks({ audience: getAudience(projectId, userType), algorithm }));
-    }
-  }
-  return await getPublicJwkSet(privateJwks);
+  // derive in parallel (RSA keys are slow to derive), but keep the order: configured algorithm first, then by user type
+  const privateJwks = (await Promise.all(algorithms.flatMap((algorithm) => userTypes.map(
+    (userType) => getPrivateJwks({ audience: getAudience(projectId, userType), algorithm }),
+  )))).flat();
+  return {
+    jwkSet: await getPublicJwkSet(privateJwks),
+    cacheMaxAgeSeconds: signingInfo.hasConfiguredAlgorithm ? 300 : 3600,
+  };
 }
 
-export async function decodeAccessToken(accessToken: string, { allowAnonymous, allowRestricted }: { allowAnonymous: boolean, allowRestricted: boolean }) {
+export async function decodeAccessToken(accessToken: string, { allowAnonymous, allowRestricted, expectedProjectId }: {
+  allowAnonymous: boolean,
+  allowRestricted: boolean,
+  /**
+   * If the caller already knows which project the token must belong to, tokens for other projects are only checked
+   * against the (cheap) ES256 keys, without looking up the other project's configuration.
+   */
+  expectedProjectId?: string,
+}) {
   return await traceSpan("decoding access token", async (span) => {
 
     if (allowAnonymous && !allowRestricted) {
@@ -221,10 +236,11 @@ export async function decodeAccessToken(accessToken: string, { allowAnonymous, a
       // Signing keys are derived per audience, and both the audience and the algorithm are still unverified at this
       // point. Algorithms other than ES256 are only allowed for the project's own audiences, and only if the project
       // actually uses them (see `isAlgorithmAcceptedForProject`), so forged tokens can't force extra key derivations.
-      const { alg } = jose.decodeProtectedHeader(accessToken);
+      const alg = decodeJwtAlgorithm(accessToken);
       const isProjectAudience = (['normal', 'restricted', 'anonymous'] as const).some((userType) => getAudience(projectId, userType) === aud);
+      const isExpectedProject = expectedProjectId === undefined || expectedProjectId === projectId;
       const allowedAlgorithms: JwtSigningAlgorithm[] = ["ES256"];
-      if (alg !== "ES256" && isJwtSigningAlgorithm(alg) && isProjectAudience && await isAlgorithmAcceptedForProjectCached(projectId, alg)) {
+      if (alg !== "ES256" && isJwtSigningAlgorithm(alg) && isProjectAudience && isExpectedProject && await isAlgorithmAcceptedForProjectCached(projectId, alg)) {
         allowedAlgorithms.push(alg);
       }
 

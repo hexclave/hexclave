@@ -1,12 +1,12 @@
 import crypto from "crypto";
 import elliptic from "elliptic";
 import * as jose from "jose";
-import { JOSEAlgNotAllowed, JOSEError } from "jose/errors";
+import { JOSEAlgNotAllowed, JOSEError, JWSInvalid } from "jose/errors";
 import { encodeBase64Url } from "./bytes";
 import { getEnvVariable } from "./env";
 import { HexclaveAssertionError, errorToNiceString } from "./errors";
 import { globalVar } from "./globals";
-import { defaultJwtSigningAlgorithm, ecJwtSigningAlgorithms, isJwtSigningAlgorithm, type JwtSigningAlgorithm } from "./jwt-algorithms";
+import { defaultJwtSigningAlgorithm, isJwtSigningAlgorithm, isRsaJwtSigningAlgorithm, type JwtSigningAlgorithm } from "./jwt-algorithms";
 import { deriveEcPrivateJwk, deriveRsaPrivateJwk, type EcPrivateJwk, type RsaPrivateJwk } from "./jwt-key-derivation";
 import { pick } from "./objects";
 import { Result } from "./results";
@@ -61,10 +61,23 @@ export async function signJWT(options: {
 }
 
 /**
+ * Returns the `alg` header of a JWT without verifying it. Throws a `JOSEError` (rather than the `TypeError` that
+ * `jose.decodeProtectedHeader` throws) if the header can't be parsed, so callers can treat it like any other invalid
+ * token.
+ */
+export function decodeJwtAlgorithm(jwt: string): unknown {
+  try {
+    return jose.decodeProtectedHeader(jwt).alg;
+  } catch (e) {
+    throw new JWSInvalid("Invalid JWT header", { cause: e });
+  }
+}
+
+/**
  * Verifies a JWT signed by `signJWT`.
  *
- * `allowedAlgorithms` defaults to the EC algorithms. RSA keys are expensive to derive, so callers should only allow an
- * RSA algorithm once they know that the token's audience actually uses it.
+ * `allowedAlgorithms` defaults to ES256. Keys for other algorithms are more expensive to derive, so callers should only
+ * allow them once they know that the token's audience actually uses them.
  */
 export async function verifyJWT(options: {
   allowedIssuers: string[],
@@ -77,8 +90,8 @@ export async function verifyJWT(options: {
     throw new JOSEError("Invalid JWT audience");
   }
 
-  const { alg } = jose.decodeProtectedHeader(options.jwt);
-  const allowedAlgorithms = options.allowedAlgorithms ?? ecJwtSigningAlgorithms;
+  const alg = decodeJwtAlgorithm(options.jwt);
+  const allowedAlgorithms = options.allowedAlgorithms ?? ["ES256"];
   if (!isJwtSigningAlgorithm(alg) || !allowedAlgorithms.includes(alg)) {
     throw new JOSEAlgNotAllowed(`JWT algorithm is not allowed: ${alg}`);
   }
@@ -141,6 +154,9 @@ export async function getPrivateJwks(options: {
     const kid = getHashOfJwkInfo(`hexclave-jwk-kid:${algorithm}`).slice(0, 12);
     if (algorithm === "ES384" || algorithm === "ES512") {
       return [deriveEcPrivateJwk({ seed, algorithm, kid })];
+    }
+    if (!isRsaJwtSigningAlgorithm(algorithm)) {
+      throw new HexclaveAssertionError("Unsupported JWT signing algorithm", { algorithm });
     }
     const cacheKey = `${algorithm}:${kid}:${jose.base64url.encode(seed)}`;
     let cached = rsaPrivateJwkCache.get(cacheKey);

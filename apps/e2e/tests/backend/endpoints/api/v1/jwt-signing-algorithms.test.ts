@@ -197,3 +197,14 @@ it("rejects invalid signing algorithms in the project config", async ({ expect }
   });
   expect(response.status).toBe(400);
 });
+
+it("rejects access tokens with a malformed header as unparsable", async ({ expect }) => {
+  await Project.createAndSwitch();
+  await Auth.Password.signUpWithEmail();
+  const validToken = backendContext.value.userAuth!.accessToken!;
+  const [, payload, signature] = validToken.split(".");
+  const malformedToken = `${Buffer.from("not json").toString("base64url")}.${payload}.${signature}`;
+  const response = await getCurrentUser(`ey${malformedToken.slice(2)}`);
+  expect(response.status).toBe(401);
+  expect(response.body.code).toBe("UNPARSABLE_ACCESS_TOKEN");
+});

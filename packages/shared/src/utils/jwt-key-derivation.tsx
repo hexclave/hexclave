@@ -72,31 +72,48 @@ function readBigInt(stream: DeterministicByteStream, bits: number): bigint {
 }
 
 const ecCurves = {
-  ES256: { ellipticName: "p256", crv: "P-256", byteLength: 32 },
-  ES384: { ellipticName: "p384", crv: "P-384", byteLength: 48 },
-  ES512: { ellipticName: "p521", crv: "P-521", byteLength: 66 },
+  ES256: { ellipticName: "p256", nodeName: "prime256v1", crv: "P-256", byteLength: 32 },
+  ES384: { ellipticName: "p384", nodeName: "secp384r1", crv: "P-384", byteLength: 48 },
+  ES512: { ellipticName: "p521", nodeName: "secp521r1", crv: "P-521", byteLength: 66 },
 } as const;
+
+const ecCurveOrders = new Map<EcJwtSigningAlgorithm, bigint>();
+function getEcCurveOrder(algorithm: EcJwtSigningAlgorithm): bigint {
+  let order = ecCurveOrders.get(algorithm);
+  if (order === undefined) {
+    order = BigInt("0x" + new elliptic.ec(ecCurves[algorithm].ellipticName).n!.toString(16));
+    ecCurveOrders.set(algorithm, order);
+  }
+  return order;
+}
 
 /**
  * Derives an EC key pair whose private scalar is uniformly distributed in [1, n - 1] (up to a negligible bias).
  */
 export function deriveEcPrivateJwk(options: { seed: Uint8Array, algorithm: EcJwtSigningAlgorithm, kid: string }): EcPrivateJwk {
   const curve = ecCurves[options.algorithm];
-  const ec = new elliptic.ec(curve.ellipticName);
-  const order = BigInt("0x" + ec.n!.toString(16));
+  const order = getEcCurveOrder(options.algorithm);
   const stream = createDeterministicByteStream(options.seed, `ec-private-key:${options.algorithm}`);
   // 128 extra bits make the modulo bias negligible
   const privateScalar = readBigInt(stream, curve.byteLength * 8 + 128) % (order - 1n) + 1n;
 
-  const publicKey = ec.keyFromPrivate(privateScalar.toString(16), "hex").getPublic();
+  const privateKeyBytes = bigIntToBytes(privateScalar, curve.byteLength);
+  // OpenSSL computes the public point much faster than a pure-JS implementation; the result is the uncompressed point
+  // 0x04 || x || y
+  const ecdh = crypto.createECDH(curve.nodeName);
+  ecdh.setPrivateKey(privateKeyBytes);
+  const publicPoint = ecdh.getPublicKey();
+  if (publicPoint.length !== 1 + 2 * curve.byteLength || publicPoint[0] !== 0x04) {
+    throw new HexclaveAssertionError("Unexpected EC public key encoding", { length: publicPoint.length });
+  }
   return {
     kty: "EC",
     alg: options.algorithm,
     crv: curve.crv,
     kid: options.kid,
-    d: encodeBase64Url(bigIntToBytes(privateScalar, curve.byteLength)),
-    x: encodeBase64Url(bigIntToBytes(BigInt("0x" + publicKey.getX().toString(16)), curve.byteLength)),
-    y: encodeBase64Url(bigIntToBytes(BigInt("0x" + publicKey.getY().toString(16)), curve.byteLength)),
+    d: encodeBase64Url(privateKeyBytes),
+    x: encodeBase64Url(publicPoint.subarray(1, 1 + curve.byteLength)),
+    y: encodeBase64Url(publicPoint.subarray(1 + curve.byteLength)),
   };
 }
 

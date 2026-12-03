@@ -43,13 +43,13 @@ export const GET = createSmartRouteHandler({
     // include_anonymous also includes restricted (since anonymous users are "less authenticated" than restricted users)
     const allowRestricted = allowAnonymous || query.include_restricted === "true";
 
+    const { jwkSet, cacheMaxAgeSeconds } = await getPublicProjectJwkSet(params.project_id, { allowRestricted, allowAnonymous });
     return {
       statusCode: 200,
       bodyType: "json",
-      body: await getPublicProjectJwkSet(params.project_id, { allowRestricted, allowAnonymous }),
+      body: jwkSet,
       headers: {
-        // Cache for 1 hour
-        "Cache-Control": ["public, max-age=3600"] as const,
+        "Cache-Control": [`public, max-age=${cacheMaxAgeSeconds}`] as const,
       },
     };
   },

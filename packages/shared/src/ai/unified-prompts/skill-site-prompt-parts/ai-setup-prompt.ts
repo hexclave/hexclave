@@ -42,6 +42,7 @@ export const convexSetupPrompt = deindent`
       export default {
         providers: getConvexProvidersConfig({
           projectId: process.env.HEXCLAVE_PROJECT_ID, // or process.env.NEXT_PUBLIC_HEXCLAVE_PROJECT_ID
+          // algorithm: "RS256", // only if the project's JWT signing algorithm is RS256 (Convex supports ES256 and RS256)
         }),
       };
       \`\`\`
