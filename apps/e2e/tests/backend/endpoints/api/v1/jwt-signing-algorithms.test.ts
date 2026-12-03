@@ -1,3 +1,4 @@
+import { wait } from "@hexclave/shared/dist/utils/promises";
 import * as jose from "jose";
 import { it } from "../../../../helpers";
 import { Auth, Project, backendContext, niceBackendFetch } from "../../../backend-helpers";
@@ -49,6 +50,7 @@ for (const [algorithm, expectedKey] of [
   ["ES384", { kty: "EC", crv: "P-384" }],
   ["ES512", { kty: "EC", crv: "P-521" }],
   ["RS256", { kty: "RSA", e: "AQAB" }],
+  ["RS384", { kty: "RSA", e: "AQAB" }],
   ["RS512", { kty: "RSA", e: "AQAB" }],
 ] as const) {
   it(`signs access tokens with ${algorithm} when configured`, { timeout: 120_000 }, async ({ expect }) => {
@@ -60,7 +62,7 @@ for (const [algorithm, expectedKey] of [
     const header = jose.decodeProtectedHeader(accessToken);
     expect(header.alg).toBe(algorithm);
 
-    // The JWKS publishes the configured algorithm's keys first, followed by the ES256 keys
+    // The JWKS publishes the configured algorithm's keys first, followed by the keys of all EC algorithms
     const jwks = await getJwks();
     const signingKeys = jwks.keys.filter((key) => key.alg === algorithm);
     expect(signingKeys).toHaveLength(3);
@@ -73,8 +75,7 @@ for (const [algorithm, expectedKey] of [
       }
     }
     expect(jwks.keys[0].alg).toBe(algorithm);
-    expect(jwks.keys.filter((key) => key.alg === "ES256").length).toBeGreaterThan(0);
-    expect(jwks.keys.map((key) => key.alg).filter((alg) => alg !== algorithm && alg !== "ES256")).toEqual([]);
+    expect(new Set(jwks.keys.map((key) => key.alg))).toEqual(new Set([algorithm, "ES256", "ES384", "ES512"]));
     expect(signingKeys.map((key) => key.kid)).toContain(header.kid);
 
     // Third parties can verify the token with the JWKS
@@ -110,6 +111,25 @@ it("keeps EC tokens valid after switching algorithms", async ({ expect }) => {
 
   await setSigningAlgorithm("ES512");
   expect((await getCurrentUser(es256Token)).status).toBe(200);
+
+  // Third parties can still verify the tokens issued before the switches with the current JWKS
+  const jwks = jose.createLocalJWKSet(await getJwks());
+  await jose.jwtVerify(es384Token, jwks);
+  await jose.jwtVerify(es256Token, jwks);
+});
+
+it("keeps publishing the keys of all EC algorithms after switching back to ES256", async ({ expect }) => {
+  await Project.createAndSwitch();
+  await setSigningAlgorithm("ES512");
+  await Auth.Password.signUpWithEmail();
+  const es512Token = backendContext.value.userAuth!.accessToken!;
+  await setSigningAlgorithm("ES256");
+
+  const jwks = await getJwks();
+  expect(jwks.keys[0].alg).toBe("ES256");
+  expect(new Set(jwks.keys.map((key) => key.alg))).toEqual(new Set(["ES256", "ES384", "ES512"]));
+  const { payload } = await jose.jwtVerify(es512Token, jose.createLocalJWKSet(jwks));
+  expect(payload.sub).toEqual(expect.any(String));
 });
 
 it("only accepts RSA tokens while the project is configured with that algorithm", { timeout: 120_000 }, async ({ expect }) => {
@@ -121,6 +141,8 @@ it("only accepts RSA tokens while the project is configured with that algorithm"
   expect((await getCurrentUser(rs256Token)).status).toBe(200);
 
   await setSigningAlgorithm("ES256");
+  // the backend caches which algorithms a project accepts for 30 seconds
+  await wait(31_000);
   const rejectedResponse = await getCurrentUser(rs256Token);
   expect(rejectedResponse.status).toBe(401);
   expect(rejectedResponse.body.code).toBe("UNPARSABLE_ACCESS_TOKEN");

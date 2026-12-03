@@ -241,7 +241,7 @@ Each project signs its access tokens with one of the following algorithms, which
 | `RS256`, `RS384`, `RS512` | RSA, 3072-bit key |
 
 * Don't hardcode the algorithm when verifying tokens. Read it from the matching key in the JWKS instead (`jose.createRemoteJWKSet` does this automatically).
-* The JWKS always includes the `ES256` keys in addition to the keys of the configured algorithm, so tokens issued before a change remain verifiable until they expire.
+* Once you've changed the algorithm, the JWKS includes the keys of all EC algorithms (`ES256`, `ES384`, `ES512`) in addition to the keys of the configured algorithm, so EC-signed tokens issued before a change remain verifiable until they expire. Tokens signed with an RSA algorithm stop being accepted as soon as you switch away from it; clients then get a new token on their next refresh.
 * Before changing the algorithm, make sure that every service verifying your tokens supports the new one. For example, Convex only supports `ES256` and `RS256`.
 * Verifiers that cache the JWKS may need to refetch it after a change. Most libraries, including `jose`, do this automatically when they encounter an unknown `kid`.
 

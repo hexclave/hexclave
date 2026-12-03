@@ -144,7 +144,11 @@ export async function getPrivateJwks(options: {
     }
     const cacheKey = `${algorithm}:${kid}:${jose.base64url.encode(seed)}`;
     let cached = rsaPrivateJwkCache.get(cacheKey);
-    if (!cached) {
+    if (cached) {
+      // move the entry to the end, so the least recently used key is evicted first
+      rsaPrivateJwkCache.delete(cacheKey);
+      rsaPrivateJwkCache.set(cacheKey, cached);
+    } else {
       cached = deriveRsaPrivateJwk({ seed, algorithm, kid });
       cached.catch(() => rsaPrivateJwkCache.delete(cacheKey));
       if (rsaPrivateJwkCache.size >= maxRsaPrivateJwkCacheSize) {
@@ -176,9 +180,9 @@ type PublicJwkOf<T extends PrivateJwk> = T extends RsaPrivateJwk ? RsaPublicJwk 
 
 export async function getPublicJwkSet<T extends PrivateJwk>(privateJwks: T[]): Promise<{ keys: PublicJwkOf<T>[] }> {
   return {
-    keys: privateJwks.map((jwk) => (jwk.kty === "RSA"
+    keys: privateJwks.map((jwk: PrivateJwk): PublicJwk => jwk.kty === "RSA"
       ? pick(jwk, ["kty", "alg", "n", "e", "kid"])
-      : pick(jwk, ["kty", "alg", "crv", "x", "y", "kid"])) as PublicJwkOf<T>),
+      : pick(jwk, ["kty", "alg", "crv", "x", "y", "kid"])) as PublicJwkOf<T>[],
   };
 }
 
@@ -220,6 +224,10 @@ import.meta.vitest?.test("ES256 JWKs always use full-length coordinates", async 
       }
     }
   } finally {
-    process.env.STACK_SERVER_SECRET = originalSecret;
+    if (originalSecret === undefined) {
+      delete process.env.STACK_SERVER_SECRET;
+    } else {
+      process.env.STACK_SERVER_SECRET = originalSecret;
+    }
   }
 });

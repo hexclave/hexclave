@@ -131,7 +131,8 @@ function isProbablePrime(candidate: bigint): Promise<boolean> {
   // It runs on the libuv thread pool, so it doesn't block the event loop. Its witnesses are random, but a composite is
   // only accepted with negligible probability, so the derived key is still deterministic in practice.
   return new Promise((resolve, reject) => {
-    crypto.checkPrime(candidate, (error, result) => error ? reject(error) : resolve(result));
+    // 64 rounds bound the false-positive probability by 4^-64 = 2^-128 (Node's default only guarantees 2^-64)
+    crypto.checkPrime(candidate, { checks: 64 }, (error, result) => error ? reject(error) : resolve(result));
   });
 }
 

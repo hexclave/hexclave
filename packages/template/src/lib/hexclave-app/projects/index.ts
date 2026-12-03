@@ -313,7 +313,7 @@ export function adminProjectUpdateOptionsToCrud(options: AdminProjectUpdateOptio
   };
 }
 
-export type AdminProjectCreateOptions = Omit<AdminProjectUpdateOptions, 'displayName'> & {
+export type AdminProjectCreateOptions = Omit<AdminProjectUpdateOptions, 'displayName' | 'jwtSigningAlgorithm'> & {
   displayName: string,
   teamId: string,
   isDevelopmentEnvironment?: boolean,

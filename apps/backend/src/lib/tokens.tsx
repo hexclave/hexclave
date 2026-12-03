@@ -10,7 +10,7 @@ import { generateSecureRandomString } from '@hexclave/shared/dist/utils/crypto';
 import { getEnvVariable } from '@hexclave/shared/dist/utils/env';
 import { captureError, HexclaveAssertionError, throwErr } from '@hexclave/shared/dist/utils/errors';
 import { getPrivateJwks, getPublicJwkSet, signJWT, verifyJWT } from '@hexclave/shared/dist/utils/jwt';
-import { ecJwtSigningAlgorithms, isRsaJwtSigningAlgorithm, type JwtSigningAlgorithm } from '@hexclave/shared/dist/utils/jwt-algorithms';
+import { ecJwtSigningAlgorithms, isJwtSigningAlgorithm, isRsaJwtSigningAlgorithm, type JwtSigningAlgorithm } from '@hexclave/shared/dist/utils/jwt-algorithms';
 import { Result } from '@hexclave/shared/dist/utils/results';
 import { traceSpan } from '@hexclave/shared/dist/utils/telemetry';
 import { turnstileResultValues } from '@hexclave/shared/dist/utils/turnstile';
@@ -19,7 +19,7 @@ import { JOSEError, JWTExpired } from 'jose/errors';
 import { getEndUserIpInfoForEvent, logEvent, SystemEventTypes } from './events';
 import { getBillingTeamId } from './plan-entitlements';
 import { CLOUD_HOST_PAIRS } from './request-api-url';
-import { getRenderedProjectConfigQuery } from './config';
+import { getProjectConfigOverrideQuery, getRenderedProjectConfigQuery } from './config';
 import { Tenancy } from './tenancies';
 
 export const MAX_AUTH_SESSION_EXPIRATION_MS = 1000 * 60 * 60 * 24 * 367;
@@ -116,16 +116,68 @@ const getUserType = (isAnonymous: boolean, isRestricted: boolean): UserType => {
   return 'normal';
 };
 
-async function getProjectJwtSigningAlgorithm(projectId: string): Promise<JwtSigningAlgorithm> {
-  const projectConfig = await rawQuery(globalPrismaClient, getRenderedProjectConfigQuery({ projectId }));
-  return projectConfig.project.jwtSigningAlgorithm;
+type ProjectJwtSigningInfo = {
+  /** The algorithm new access tokens are signed with. */
+  algorithm: JwtSigningAlgorithm,
+  /** Whether the project has ever configured an algorithm (even if it's the default one). */
+  hasConfiguredAlgorithm: boolean,
+};
+
+async function getProjectJwtSigningInfo(projectId: string): Promise<ProjectJwtSigningInfo> {
+  const [projectConfig, override] = await Promise.all([
+    rawQuery(globalPrismaClient, getRenderedProjectConfigQuery({ projectId })),
+    rawQuery(globalPrismaClient, getProjectConfigOverrideQuery({ projectId })) as Promise<Record<string, unknown>>,
+  ]);
+  // overrides may use dot notation or nested objects
+  const nestedProject = override.project;
+  const hasConfiguredAlgorithm = override["project.jwtSigningAlgorithm"] != null
+    || (typeof nestedProject === "object" && nestedProject !== null && (nestedProject as Record<string, unknown>).jwtSigningAlgorithm != null);
+  return { algorithm: projectConfig.project.jwtSigningAlgorithm, hasConfiguredAlgorithm };
+}
+
+function isAlgorithmAcceptedForProject(algorithm: JwtSigningAlgorithm, info: ProjectJwtSigningInfo): boolean {
+  if (algorithm === "ES256") return true;
+  // EC keys are cheap to derive, so tokens signed with any EC algorithm are accepted once a project has configured an
+  // algorithm (this keeps tokens issued before an algorithm change valid until they expire). RSA keys are expensive to
+  // derive, so RSA tokens are only accepted while the project is configured to use that exact algorithm.
+  if (isRsaJwtSigningAlgorithm(algorithm)) return info.algorithm === algorithm;
+  return info.hasConfiguredAlgorithm;
+}
+
+// Caches positive results of `isAlgorithmAcceptedForProject` for a short time, so verifying tokens of projects with a
+// non-default algorithm doesn't need a database query on every request. Negative results are never cached, so a newly
+// configured algorithm is accepted immediately.
+const acceptedProjectAlgorithmCache = new Map<string, number>();
+const acceptedProjectAlgorithmCacheTtlMs = 30_000;
+const maxAcceptedProjectAlgorithmCacheSize = 10_000;
+
+async function isAlgorithmAcceptedForProjectCached(projectId: string, algorithm: JwtSigningAlgorithm): Promise<boolean> {
+  if (algorithm === "ES256") return true;
+  const cacheKey = `${projectId}:${algorithm}`;
+  const expiresAt = acceptedProjectAlgorithmCache.get(cacheKey);
+  if (expiresAt !== undefined && expiresAt > Date.now()) return true;
+  acceptedProjectAlgorithmCache.delete(cacheKey);
+  const accepted = isAlgorithmAcceptedForProject(algorithm, await getProjectJwtSigningInfo(projectId));
+  if (accepted) {
+    if (acceptedProjectAlgorithmCache.size >= maxAcceptedProjectAlgorithmCacheSize) {
+      acceptedProjectAlgorithmCache.delete(acceptedProjectAlgorithmCache.keys().next().value!);
+    }
+    acceptedProjectAlgorithmCache.set(cacheKey, Date.now() + acceptedProjectAlgorithmCacheTtlMs);
+  }
+  return accepted;
 }
 
 export async function getPublicProjectJwkSet(projectId: string, options: { allowRestricted: boolean, allowAnonymous: boolean }) {
-  // ES256 keys are always published, so verifiers keep working with tokens that were issued before a project switched
-  // to another algorithm; the keys of the currently configured algorithm come first.
-  const signingAlgorithm = await getProjectJwtSigningAlgorithm(projectId);
-  const algorithms: JwtSigningAlgorithm[] = signingAlgorithm === "ES256" ? ["ES256"] : [signingAlgorithm, "ES256"];
+  // The keys of the currently configured algorithm come first. The backend accepts tokens signed with any EC algorithm
+  // (so tokens issued before an algorithm change stay valid until they expire), so projects that have ever configured
+  // a signing algorithm also publish the keys of all EC algorithms. Projects that never changed it only publish ES256
+  // keys, like before signing algorithms were configurable.
+  const signingInfo = await getProjectJwtSigningInfo(projectId);
+  const signingAlgorithm = signingInfo.algorithm;
+  const algorithms: JwtSigningAlgorithm[] = [signingAlgorithm];
+  if (signingInfo.hasConfiguredAlgorithm) {
+    algorithms.push(...ecJwtSigningAlgorithms.filter((algorithm) => algorithm !== signingAlgorithm));
+  }
   const userTypes: UserType[] = [
     'normal',
     ...options.allowRestricted ? ['restricted' as const] : [],
@@ -163,15 +215,13 @@ export async function decodeAccessToken(accessToken: string, { allowAnonymous, a
         ...(allowAnonymous ? getAllowedIssuers(projectId, 'anonymous') : []),
       ];
 
-      // Signing keys are derived per audience, and the audience is still unverified at this point. Only the project's
-      // own audiences may use algorithms other than ES256, so arbitrary audiences can't force extra key derivations.
-      // EC keys are cheap to derive, so tokens signed with any EC algorithm are accepted (this keeps tokens issued
-      // before an algorithm change valid). RSA keys are expensive to derive, so RSA tokens are only accepted if the
-      // project is actually configured to use that algorithm.
+      // Signing keys are derived per audience, and both the audience and the algorithm are still unverified at this
+      // point. Algorithms other than ES256 are only allowed for the project's own audiences, and only if the project
+      // actually uses them (see `isAlgorithmAcceptedForProject`), so forged tokens can't force extra key derivations.
       const { alg } = jose.decodeProtectedHeader(accessToken);
       const isProjectAudience = (['normal', 'restricted', 'anonymous'] as const).some((userType) => getAudience(projectId, userType) === aud);
-      const allowedAlgorithms: JwtSigningAlgorithm[] = isProjectAudience ? [...ecJwtSigningAlgorithms] : ["ES256"];
-      if (isRsaJwtSigningAlgorithm(alg) && isProjectAudience && await getProjectJwtSigningAlgorithm(projectId) === alg) {
+      const allowedAlgorithms: JwtSigningAlgorithm[] = ["ES256"];
+      if (alg !== "ES256" && isJwtSigningAlgorithm(alg) && isProjectAudience && await isAlgorithmAcceptedForProjectCached(projectId, alg)) {
         allowedAlgorithms.push(alg);
       }
 

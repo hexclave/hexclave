@@ -5,8 +5,9 @@ export function getConvexProvidersConfig(options: {
   baseUrl?: string,
   projectId: string,
   /**
-   * The JWT signing algorithm configured for the project. Convex only supports ES256 and RS256, so projects that use
-   * Convex must be configured with one of these two algorithms.
+   * The JWT signing algorithm that the project is configured with (Project Settings in the dashboard). This helper
+   * can't look it up, so it must be passed explicitly if the project doesn't use the default. Convex only supports
+   * ES256 and RS256, so projects that use Convex must be configured with one of these two algorithms.
    *
    * @default "ES256"
    */

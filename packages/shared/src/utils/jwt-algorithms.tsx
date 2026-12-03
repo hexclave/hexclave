@@ -25,7 +25,7 @@ export const jwtSigningAlgorithmDescriptions = {
   ES256: "ECDSA with P-256 and SHA-256",
   ES384: "ECDSA with P-384 and SHA-384",
   ES512: "ECDSA with P-521 and SHA-512",
-  RS256: "RSASSA-PKCS1-v1_5 with a 3072-bit key and SHA-256",
-  RS384: "RSASSA-PKCS1-v1_5 with a 3072-bit key and SHA-384",
-  RS512: "RSASSA-PKCS1-v1_5 with a 3072-bit key and SHA-512",
-} as const satisfies Record<JwtSigningAlgorithm, string>;
+  RS256: `RSASSA-PKCS1-v1_5 with a ${rsaJwtSigningKeyBits}-bit key and SHA-256`,
+  RS384: `RSASSA-PKCS1-v1_5 with a ${rsaJwtSigningKeyBits}-bit key and SHA-384`,
+  RS512: `RSASSA-PKCS1-v1_5 with a ${rsaJwtSigningKeyBits}-bit key and SHA-512`,
+} satisfies Record<JwtSigningAlgorithm, string>;

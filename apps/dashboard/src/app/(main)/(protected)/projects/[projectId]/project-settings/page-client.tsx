@@ -15,7 +15,7 @@ import { ActionDialog, Avatar, AvatarFallback, AvatarImage, SimpleTooltip, Switc
 import { useDashboardInternalUser } from "@/lib/dashboard-user";
 import { getPublicEnvVar } from "@/lib/env";
 import type { PushedConfigSource } from "@hexclave/next";
-import { isJwtSigningAlgorithm, jwtSigningAlgorithmDescriptions, jwtSigningAlgorithms } from "@hexclave/shared/dist/utils/jwt-algorithms";
+import { defaultJwtSigningAlgorithm, isJwtSigningAlgorithm, jwtSigningAlgorithmDescriptions, jwtSigningAlgorithms } from "@hexclave/shared/dist/utils/jwt-algorithms";
 import { type Team } from "@hexclave/next";
 import { throwErr } from "@hexclave/shared/dist/utils/errors";
 import { runAsynchronouslyWithAlert } from "@hexclave/shared/dist/utils/promises";
@@ -194,11 +194,11 @@ export default function PageClient() {
       type: "dropdown",
       icon: <KeyIcon className="h-3.5 w-3.5" />,
       name: "Signing algorithm",
-      tooltip: "The algorithm used to sign access tokens. Make sure that every service verifying your tokens supports it before changing it.",
+      tooltip: "The algorithm used to sign access tokens. Changes take effect immediately for all sessions. Make sure that every service verifying your tokens supports the new algorithm before changing it.",
       value: projectConfig.project.jwtSigningAlgorithm,
       options: jwtSigningAlgorithms.map((algorithm) => ({
         value: algorithm,
-        label: `${algorithm}${algorithm === "ES256" ? " (default)" : ""} — ${jwtSigningAlgorithmDescriptions[algorithm]}`,
+        label: `${algorithm}${algorithm === defaultJwtSigningAlgorithm ? " (default)" : ""} — ${jwtSigningAlgorithmDescriptions[algorithm]}`,
       })),
       onUpdate: async (value) => {
         if (!isJwtSigningAlgorithm(value)) {
@@ -489,7 +489,7 @@ export default function PageClient() {
             deferredSave={false}
           />
           <p className="text-sm text-muted-foreground">
-            Services that verify tokens with the JWKS endpoint pick up the new keys automatically. Some services only support certain algorithms; for example, Convex only supports ES256 and RS256. <StyledLink href="https://docs.hexclave.com/guides/apps/authentication/jwts#signing-algorithms">Learn more</StyledLink>
+            Changes take effect immediately. Verifiers that select the algorithm from the JWKS endpoint pick up the new keys automatically, but integrations with a fixed algorithm in their configuration (such as Convex) must be updated as well. Tokens signed with an EC algorithm (ES*) stay valid until they expire. Switching away from an RSA algorithm (RS*) invalidates existing access tokens; clients get new ones on their next refresh. Some services only support certain algorithms; for example, Convex only supports ES256 and RS256. <StyledLink href="https://docs.hexclave.com/guides/apps/authentication/jwts#signing-algorithms">Learn more</StyledLink>
           </p>
         </div>
       </DesignCard>
