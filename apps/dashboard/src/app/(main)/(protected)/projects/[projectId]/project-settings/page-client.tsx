@@ -63,6 +63,7 @@ export default function PageClient() {
   const user = useDashboardInternalUser();
   const [selectedTeam, setSelectedTeam] = useState<Team | null>(null);
   const [pendingJwtSigningAlgorithm, setPendingJwtSigningAlgorithm] = useState<JwtSigningAlgorithm | null>(null);
+  const [isSavingJwtSigningAlgorithm, setIsSavingJwtSigningAlgorithm] = useState(false);
   const [isTransferring, setIsTransferring] = useState(false);
   const [configSource, setConfigSource] = useState<PushedConfigSource | null>(null);
   const [isLoadingSource, setIsLoadingSource] = useState(true);
@@ -494,17 +495,25 @@ export default function PageClient() {
           />
           <ActionDialog
             open={pendingJwtSigningAlgorithm !== null}
-            onClose={() => setPendingJwtSigningAlgorithm(null)}
+            onClose={() => {
+              // keep the dialog (and the pending choice) while the change is being saved
+              if (!isSavingJwtSigningAlgorithm) setPendingJwtSigningAlgorithm(null);
+            }}
             title="Change signing algorithm"
             okButton={{
               label: "Change algorithm",
               onClick: async () => {
                 if (pendingJwtSigningAlgorithm === null) return;
-                await project.update({ jwtSigningAlgorithm: pendingJwtSigningAlgorithm });
+                setIsSavingJwtSigningAlgorithm(true);
+                try {
+                  await project.update({ jwtSigningAlgorithm: pendingJwtSigningAlgorithm });
+                } finally {
+                  setIsSavingJwtSigningAlgorithm(false);
+                }
                 setPendingJwtSigningAlgorithm(null);
               },
             }}
-            cancelButton
+            cancelButton={{ props: { disabled: isSavingJwtSigningAlgorithm } }}
           >
             <div className="space-y-2 text-sm text-foreground">
               <p>

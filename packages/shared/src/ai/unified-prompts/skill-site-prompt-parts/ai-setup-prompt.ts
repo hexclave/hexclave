@@ -326,7 +326,7 @@ function getRestBackendSetupPrompt(kind: "python" | "rest-api") {
     import os
     import jwt
     from jwt import PyJWKClient
-    from jwt.exceptions import InvalidTokenError
+    from jwt.exceptions import InvalidTokenError, PyJWKClientError
 
     jwks_client = PyJWKClient(
         f"https://api.hexclave.com/api/v1/projects/{os.environ['HEXCLAVE_PROJECT_ID']}/.well-known/jwks.json"
@@ -346,7 +346,8 @@ function getRestBackendSetupPrompt(kind: "python" | "rest-api") {
                 audience=os.environ["HEXCLAVE_PROJECT_ID"],
             )
             return payload["sub"]
-        except InvalidTokenError:
+        except (InvalidTokenError, PyJWKClientError):
+            # PyJWKClientError: no JWKS key matches the token (e.g. a forged or foreign token)
             return None
     \`\`\`
   ` : deindent`
