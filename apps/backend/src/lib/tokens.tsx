@@ -149,7 +149,7 @@ export async function decodeAccessToken(accessToken: string, { allowAnonymous, a
 
     let payload: jose.JWTPayload;
     let decoded: jose.JWTPayload | undefined;
-    let aud;
+    let aud: string | undefined;
 
     try {
       decoded = jose.decodeJwt(accessToken);
@@ -165,10 +165,13 @@ export async function decodeAccessToken(accessToken: string, { allowAnonymous, a
 
       // EC keys are cheap to derive, so tokens signed with any EC algorithm are accepted (this keeps tokens issued
       // before an algorithm change valid). RSA keys are expensive to derive, so RSA tokens are only accepted if the
-      // project is actually configured to use that algorithm.
+      // project is actually configured to use that algorithm. Keys are derived per audience, so the (still unverified)
+      // audience must also be one of the project's own audiences; otherwise arbitrary audiences could each force a new
+      // RSA key derivation.
       const { alg } = jose.decodeProtectedHeader(accessToken);
       const allowedAlgorithms: JwtSigningAlgorithm[] = [...ecJwtSigningAlgorithms];
-      if (isRsaJwtSigningAlgorithm(alg) && await getProjectJwtSigningAlgorithm(projectId) === alg) {
+      const isProjectAudience = (['normal', 'restricted', 'anonymous'] as const).some((userType) => getAudience(projectId, userType) === aud);
+      if (isRsaJwtSigningAlgorithm(alg) && isProjectAudience && await getProjectJwtSigningAlgorithm(projectId) === alg) {
         allowedAlgorithms.push(alg);
       }
 

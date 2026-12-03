@@ -146,6 +146,26 @@ it("rejects tokens that use an algorithm the project has not configured", { time
   expect(response.body.code).toBe("UNPARSABLE_ACCESS_TOKEN");
 });
 
+it("rejects RSA tokens with audiences that don't belong to the project", { timeout: 120_000 }, async ({ expect }) => {
+  const { projectId } = await Project.createAndSwitch();
+  await setSigningAlgorithm("RS256");
+  await Auth.Password.signUpWithEmail();
+  const { privateKey } = await jose.generateKeyPair("RS256");
+  // Each of these audiences would need its own RSA key if the backend tried to verify them, so they must be rejected
+  // before any key is derived
+  for (let i = 0; i < 20; i++) {
+    const forgedToken = await new jose.SignJWT({ sub: "00000000-0000-0000-0000-000000000000", branch_id: "main", is_anonymous: false, is_restricted: false, restricted_reason: null })
+      .setProtectedHeader({ alg: "RS256", kid: "forged" })
+      .setAudience(`${projectId}:forged-${i}`)
+      .setIssuedAt()
+      .setExpirationTime("5m")
+      .sign(privateKey);
+    const response = await getCurrentUser(forgedToken);
+    expect(response.status).toBe(401);
+    expect(response.body.code).toBe("UNPARSABLE_ACCESS_TOKEN");
+  }
+});
+
 it("rejects invalid signing algorithms in the project config", async ({ expect }) => {
   await Project.createAndSwitch();
   const response = await niceBackendFetch(`/api/latest/internal/config/override/project`, {
