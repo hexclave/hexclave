@@ -135,8 +135,8 @@ async function getProjectJwtSigningInfo(projectId: string): Promise<ProjectJwtSi
   const hasConfiguredAlgorithm = override["project.jwtSigningAlgorithm"] != null
     || (typeof nestedProject === "object" && nestedProject !== null && (nestedProject as Record<string, unknown>).jwtSigningAlgorithm != null);
   const algorithm = projectConfig.project.jwtSigningAlgorithm;
-  // The two queries may see different snapshots of the config; a non-default algorithm always counts as configured, so
-  // the result is consistent either way.
+  // A non-default algorithm can only come from an override, so it always counts as configured (defensive; both values
+  // come from the same statement above).
   return { algorithm, hasConfiguredAlgorithm: hasConfiguredAlgorithm || algorithm !== defaultJwtSigningAlgorithm };
 }
 
