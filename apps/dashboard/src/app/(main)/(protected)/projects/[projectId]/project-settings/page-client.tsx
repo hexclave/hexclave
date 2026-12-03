@@ -15,7 +15,7 @@ import { ActionDialog, Avatar, AvatarFallback, AvatarImage, SimpleTooltip, Switc
 import { useDashboardInternalUser } from "@/lib/dashboard-user";
 import { getPublicEnvVar } from "@/lib/env";
 import type { PushedConfigSource } from "@hexclave/next";
-import { defaultJwtSigningAlgorithm, isJwtSigningAlgorithm, jwtSigningAlgorithmDescriptions, jwtSigningAlgorithms } from "@hexclave/shared/dist/utils/jwt-algorithms";
+import { defaultJwtSigningAlgorithm, isJwtSigningAlgorithm, isRsaJwtSigningAlgorithm, jwtSigningAlgorithmDescriptions, jwtSigningAlgorithms, type JwtSigningAlgorithm } from "@hexclave/shared/dist/utils/jwt-algorithms";
 import { type Team } from "@hexclave/next";
 import { throwErr } from "@hexclave/shared/dist/utils/errors";
 import { runAsynchronouslyWithAlert } from "@hexclave/shared/dist/utils/promises";
@@ -62,6 +62,7 @@ export default function PageClient() {
   const projectConfig = project.useConfig();
   const user = useDashboardInternalUser();
   const [selectedTeam, setSelectedTeam] = useState<Team | null>(null);
+  const [pendingJwtSigningAlgorithm, setPendingJwtSigningAlgorithm] = useState<JwtSigningAlgorithm | null>(null);
   const [isTransferring, setIsTransferring] = useState(false);
   const [configSource, setConfigSource] = useState<PushedConfigSource | null>(null);
   const [isLoadingSource, setIsLoadingSource] = useState(true);
@@ -204,7 +205,10 @@ export default function PageClient() {
         if (!isJwtSigningAlgorithm(value)) {
           throw new Error(`Unknown JWT signing algorithm: ${value}`);
         }
-        await project.update({ jwtSigningAlgorithm: value });
+        if (value !== projectConfig.project.jwtSigningAlgorithm) {
+          // the change is applied once the user confirms it in the dialog below
+          setPendingJwtSigningAlgorithm(value);
+        }
       },
     },
   ];
@@ -488,6 +492,34 @@ export default function PageClient() {
             columns={1}
             deferredSave={false}
           />
+          <ActionDialog
+            open={pendingJwtSigningAlgorithm !== null}
+            onClose={() => setPendingJwtSigningAlgorithm(null)}
+            title="Change signing algorithm"
+            okButton={{
+              label: "Change algorithm",
+              onClick: async () => {
+                if (pendingJwtSigningAlgorithm === null) return;
+                await project.update({ jwtSigningAlgorithm: pendingJwtSigningAlgorithm });
+                setPendingJwtSigningAlgorithm(null);
+              },
+            }}
+            cancelButton
+          >
+            <div className="space-y-2 text-sm text-foreground">
+              <p>
+                New access tokens will be signed with {pendingJwtSigningAlgorithm} immediately, for every session of this project.
+              </p>
+              <p>
+                Make sure that every service verifying your tokens supports {pendingJwtSigningAlgorithm} first, and update integrations with a fixed algorithm (such as Convex).
+              </p>
+              {isRsaJwtSigningAlgorithm(projectConfig.project.jwtSigningAlgorithm) && (
+                <p>
+                  Existing access tokens signed with {projectConfig.project.jwtSigningAlgorithm} will stop being accepted; clients get new ones on their next refresh.
+                </p>
+              )}
+            </div>
+          </ActionDialog>
           <p className="text-sm text-muted-foreground">
             Changes take effect immediately. Verifiers that select the algorithm from the JWKS endpoint pick up the new keys automatically, but integrations with a fixed algorithm in their configuration (such as Convex) must be updated as well. Tokens signed with an EC algorithm (ES*) stay valid until they expire. Switching away from an RSA algorithm (RS*) invalidates existing access tokens; clients get new ones on their next refresh. Some services only support certain algorithms; for example, Convex only supports ES256 and RS256. <StyledLink href="https://docs.hexclave.com/guides/apps/authentication/jwts#signing-algorithms">Learn more</StyledLink>
           </p>
