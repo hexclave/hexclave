@@ -15,11 +15,12 @@ import { ActionDialog, Avatar, AvatarFallback, AvatarImage, SimpleTooltip, Switc
 import { useDashboardInternalUser } from "@/lib/dashboard-user";
 import { getPublicEnvVar } from "@/lib/env";
 import type { PushedConfigSource } from "@hexclave/next";
+import { defaultJwtSigningAlgorithm, isJwtSigningAlgorithm, isRsaJwtSigningAlgorithm, jwtSigningAlgorithmDescriptions, jwtSigningAlgorithms, type JwtSigningAlgorithm } from "@hexclave/shared/dist/utils/jwt-algorithms";
 import { type Team } from "@hexclave/next";
-import { throwErr } from "@hexclave/shared/dist/utils/errors";
+import { captureError, throwErr } from "@hexclave/shared/dist/utils/errors";
 import { runAsynchronouslyWithAlert } from "@hexclave/shared/dist/utils/promises";
 import { urlString } from "@hexclave/shared/dist/utils/urls";
-import { ArrowsLeftRightIcon, BuildingsIcon, GearIcon, GithubLogoIcon, GlobeHemisphereWestIcon, ImageIcon, WarningIcon } from "@phosphor-icons/react";
+import { ArrowsLeftRightIcon, BuildingsIcon, GearIcon, GithubLogoIcon, GlobeHemisphereWestIcon, ImageIcon, KeyIcon, WarningIcon } from "@phosphor-icons/react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import * as yup from "yup";
 import { PageLayout } from "../page-layout";
@@ -58,8 +59,12 @@ export default function PageClient() {
   const hexclaveAdminApp = useAdminApp();
   const project = hexclaveAdminApp.useProject();
   const productionModeErrors = project.useProductionModeErrors();
+  const projectConfig = project.useConfig();
   const user = useDashboardInternalUser();
   const [selectedTeam, setSelectedTeam] = useState<Team | null>(null);
+  const [pendingJwtSigningAlgorithm, setPendingJwtSigningAlgorithm] = useState<JwtSigningAlgorithm | null>(null);
+  const [isSavingJwtSigningAlgorithm, setIsSavingJwtSigningAlgorithm] = useState(false);
+  const [jwtSigningAlgorithmError, setJwtSigningAlgorithmError] = useState(false);
   const [isTransferring, setIsTransferring] = useState(false);
   const [configSource, setConfigSource] = useState<PushedConfigSource | null>(null);
   const [isLoadingSource, setIsLoadingSource] = useState(true);
@@ -183,6 +188,30 @@ export default function PageClient() {
           }}
         />
       ),
+    },
+  ];
+
+  const tokenSigningItems: DesignEditableGridItem[] = [
+    {
+      itemKey: "jwt-signing-algorithm",
+      type: "dropdown",
+      icon: <KeyIcon className="h-3.5 w-3.5" />,
+      name: "Signing algorithm",
+      tooltip: "The algorithm used to sign access tokens. Changes take effect immediately for all sessions. Make sure that every service verifying your tokens supports the new algorithm before changing it.",
+      value: projectConfig.project.jwtSigningAlgorithm,
+      options: jwtSigningAlgorithms.map((algorithm) => ({
+        value: algorithm,
+        label: `${algorithm}${algorithm === defaultJwtSigningAlgorithm ? " (default)" : ""} — ${jwtSigningAlgorithmDescriptions[algorithm]}`,
+      })),
+      onUpdate: async (value) => {
+        if (!isJwtSigningAlgorithm(value)) {
+          throw new Error(`Unknown JWT signing algorithm: ${value}`);
+        }
+        if (value !== projectConfig.project.jwtSigningAlgorithm) {
+          // the change is applied once the user confirms it in the dialog below
+          setPendingJwtSigningAlgorithm(value);
+        }
+      },
     },
   ];
 
@@ -450,6 +479,76 @@ export default function PageClient() {
               </ul>
             </DesignAlert>
           )}
+        </div>
+      </DesignCard>
+
+      <DesignCard
+        title="Access Token Signing"
+        subtitle="How the access tokens (JWTs) of this project are signed."
+        icon={KeyIcon}
+        glassmorphic
+      >
+        <div className="space-y-4">
+          <DesignEditableGrid
+            items={tokenSigningItems}
+            columns={1}
+            deferredSave={false}
+          />
+          <ActionDialog
+            open={pendingJwtSigningAlgorithm !== null}
+            onClose={() => {
+              // keep the dialog (and the pending choice) while the change is being saved
+              if (!isSavingJwtSigningAlgorithm) {
+                setPendingJwtSigningAlgorithm(null);
+                setJwtSigningAlgorithmError(false);
+              }
+            }}
+            title="Change signing algorithm"
+            okButton={{
+              label: "Change algorithm",
+              props: { disabled: isSavingJwtSigningAlgorithm },
+              onClick: async () => {
+                if (pendingJwtSigningAlgorithm === null || isSavingJwtSigningAlgorithm) return "prevent-close";
+                setIsSavingJwtSigningAlgorithm(true);
+                setJwtSigningAlgorithmError(false);
+                try {
+                  await project.update({ jwtSigningAlgorithm: pendingJwtSigningAlgorithm });
+                } catch (error) {
+                  captureError("change-jwt-signing-algorithm", error);
+                  setJwtSigningAlgorithmError(true);
+                  return "prevent-close";
+                } finally {
+                  setIsSavingJwtSigningAlgorithm(false);
+                }
+                setPendingJwtSigningAlgorithm(null);
+              },
+            }}
+            cancelButton={{ props: { disabled: isSavingJwtSigningAlgorithm } }}
+          >
+            <div className="space-y-2 text-sm text-foreground">
+              {jwtSigningAlgorithmError && (
+                <DesignAlert
+                  variant="error"
+                  title="Something went wrong while changing the signing algorithm"
+                  description="The change may not have been saved. Reload the page to check the current algorithm, then try again if needed."
+                />
+              )}
+              <p>
+                New access tokens will be signed with {pendingJwtSigningAlgorithm} immediately, for every session of this project.
+              </p>
+              <p>
+                Make sure that every service verifying your tokens supports {pendingJwtSigningAlgorithm} first, and update integrations with a fixed algorithm (such as Convex).
+              </p>
+              {isRsaJwtSigningAlgorithm(projectConfig.project.jwtSigningAlgorithm) && (
+                <p>
+                  Existing access tokens signed with {projectConfig.project.jwtSigningAlgorithm} will stop being accepted; clients get new ones on their next refresh.
+                </p>
+              )}
+            </div>
+          </ActionDialog>
+          <p className="text-sm text-muted-foreground">
+            Changes take effect immediately. Verifiers that select the algorithm from the JWKS endpoint pick up the new keys automatically, but integrations with a fixed algorithm in their configuration (such as Convex) must be updated as well. Tokens signed with an EC algorithm (ES*) stay valid until they expire. Switching away from an RSA algorithm (RS*) invalidates existing access tokens; clients get new ones on their next refresh. Some services only support certain algorithms; for example, Convex only supports ES256 and RS256. <StyledLink href="https://docs.hexclave.com/guides/apps/authentication/jwts#signing-algorithms">Learn more</StyledLink>
+          </p>
         </div>
       </DesignCard>
 

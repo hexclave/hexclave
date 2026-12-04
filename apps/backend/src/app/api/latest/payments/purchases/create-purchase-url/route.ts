@@ -1,5 +1,5 @@
 import { CustomerType } from "@/generated/prisma/client";
-import { customerOwnsProduct, ensureClientCanAccessCustomer, ensureProductIdOrInlineProduct } from "@/lib/payments";
+import { customerOwnsProduct, ensureClientCanAccessCustomer, ensureProductIdOrInlineProduct, getProductWithAccessiblePrices } from "@/lib/payments";
 import { getOwnedProductsForCustomer } from "@/lib/payments/customer-data";
 import { validateRedirectUrl } from "@/lib/redirect-urls";
 import { getHexclaveStripe, getStripeForAccount } from "@/lib/stripe";
@@ -83,7 +83,11 @@ export const POST = createSmartRouteHandler({
       });
     }
 
-    const productConfig = await ensureProductIdOrInlineProduct(tenancy, req.auth.type, req.body.product_id, req.body.product_inline);
+    const fullProductConfig = await ensureProductIdOrInlineProduct(tenancy, req.auth.type, req.body.product_id, req.body.product_inline);
+    const productConfig = getProductWithAccessiblePrices(fullProductConfig, req.auth.type);
+    if (Object.keys(fullProductConfig.prices).length > 0 && Object.keys(productConfig.prices).length === 0) {
+      throw new KnownErrors.ProductDoesNotExist(req.body.product_id ?? "inline", "server_only");
+    }
     const customerType = productConfig.customerType;
     if (req.body.customer_type !== customerType) {
       throw new KnownErrors.ProductCustomerTypeDoesNotMatch(req.body.product_id, req.body.customer_id, customerType, req.body.customer_type);
@@ -144,6 +148,7 @@ export const POST = createSmartRouteHandler({
         stripeCustomerId,
         stripeAccountId,
         chargesEnabled,
+        createdByAccessType: req.auth.type,
       },
       method: {},
       callbackUrl: undefined,

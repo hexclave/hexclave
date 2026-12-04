@@ -42,6 +42,7 @@ export const convexSetupPrompt = deindent`
       export default {
         providers: getConvexProvidersConfig({
           projectId: process.env.HEXCLAVE_PROJECT_ID, // or process.env.NEXT_PUBLIC_HEXCLAVE_PROJECT_ID
+          // algorithm: "RS256", // only if the project's JWT signing algorithm is RS256 (Convex supports ES256 and RS256)
         }),
       };
       \`\`\`
@@ -314,10 +315,10 @@ function getRestBackendSetupPrompt(kind: "python" | "rest-api") {
     : "Use this option when your backend is not JavaScript/TypeScript or Python, or when you want to call Hexclave over plain HTTP.";
   const dependencyStep = isPython ? deindent`
     <Step title="Install backend dependencies">
-      Install \`requests\` for REST API verification. If you want to use JWT verification, also install \`PyJWT[crypto]\`.
+      Install \`requests\` for REST API verification. If you want to use JWT verification, also install \`PyJWT[crypto]\` (version 2.9.0 or later).
 
       \`\`\`sh
-      pip install requests PyJWT[crypto]
+      pip install requests "PyJWT[crypto]>=2.9.0"
       \`\`\`
     </Step>
   ` : "";
@@ -326,7 +327,7 @@ function getRestBackendSetupPrompt(kind: "python" | "rest-api") {
     import os
     import jwt
     from jwt import PyJWKClient
-    from jwt.exceptions import InvalidTokenError
+    from jwt.exceptions import InvalidTokenError, PyJWKClientConnectionError, PyJWKClientError
 
     jwks_client = PyJWKClient(
         f"https://api.hexclave.com/api/v1/projects/{os.environ['HEXCLAVE_PROJECT_ID']}/.well-known/jwks.json"
@@ -342,11 +343,15 @@ function getRestBackendSetupPrompt(kind: "python" | "rest-api") {
             payload = jwt.decode(
                 access_token,
                 signing_key.key,
-                algorithms=["ES256"],
+                algorithms=[signing_key.algorithm_name],
                 audience=os.environ["HEXCLAVE_PROJECT_ID"],
             )
             return payload["sub"]
-        except InvalidTokenError:
+        except PyJWKClientConnectionError:
+            # the JWKS couldn't be fetched; don't treat this as an unauthenticated request
+            raise
+        except (InvalidTokenError, PyJWKClientError):
+            # PyJWKClientError: no JWKS key matches the token (e.g. a forged or foreign token)
             return None
     \`\`\`
   ` : deindent`
@@ -354,7 +359,7 @@ function getRestBackendSetupPrompt(kind: "python" | "rest-api") {
     1. Read the access token from the \`x-stack-access-token\` header.
     2. Fetch the JWKS from:
        https://api.hexclave.com/api/v1/projects/<your-project-id>/.well-known/jwks.json
-    3. Verify the JWT signature with an ES256-capable JWT library.
+    3. Verify the JWT signature with the algorithm of the matching JWKS key (ES256 unless the project is configured otherwise).
     4. Verify the token audience is your Hexclave project ID.
     5. Use the \`sub\` claim as the authenticated user ID.
     6. Reject the request if any verification step fails.

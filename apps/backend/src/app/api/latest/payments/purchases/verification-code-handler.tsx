@@ -13,6 +13,7 @@ export const purchaseUrlVerificationCodeHandler = createVerificationCodeHandler(
     stripeCustomerId: yupString().optional(),
     stripeAccountId: yupString().optional(),
     chargesEnabled: yupBoolean().optional(),
+    createdByAccessType: yupString().oneOf(["client", "server", "admin"] as const).optional(),
   }),
   // @ts-ignore TODO: fix this
   async handler(_, __, data) {

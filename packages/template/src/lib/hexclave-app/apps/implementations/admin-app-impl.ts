@@ -338,7 +338,7 @@ export class _HexclaveAdminAppImplIncomplete<HasTokenStore extends boolean, Proj
         await app._refreshProjectConfig();
       },
       async update(update: AdminProjectUpdateOptions) {
-        const { requirePublishableClientKey, ...projectUpdate } = update;
+        const { requirePublishableClientKey, jwtSigningAlgorithm, ...projectUpdate } = update;
         const updateOptions = adminProjectUpdateOptionsToCrud(projectUpdate);
         const hasConfigUpdate = !!updateOptions.config
           && typedValues(updateOptions.config).some((value) => value !== undefined);
@@ -352,9 +352,10 @@ export class _HexclaveAdminAppImplIncomplete<HasTokenStore extends boolean, Proj
           await onRefresh();
         }
 
-        if (requirePublishableClientKey !== undefined) {
+        if (requirePublishableClientKey !== undefined || jwtSigningAlgorithm !== undefined) {
           await app._interface.updateConfigOverride("project", {
-            "project.requirePublishableClientKey": requirePublishableClientKey,
+            ...requirePublishableClientKey !== undefined ? { "project.requirePublishableClientKey": requirePublishableClientKey } : {},
+            ...jwtSigningAlgorithm !== undefined ? { "project.jwtSigningAlgorithm": jwtSigningAlgorithm } : {},
           });
           await app._refreshProjectConfig();
         }

@@ -1,4 +1,4 @@
-import { assertFreeTrialAllowedForPurchase, ensureClientCanAccessCustomer, ensureCustomerExists, getDefaultCardPaymentMethodSummary, getEffectiveFreeTrial, getStripeCustomerForCustomerOrNull, getStripeTrialPeriodDays, grantProductToCustomer, isActiveSubscription, isAddOnProduct } from "@/lib/payments";
+import { assertFreeTrialAllowedForPurchase, ensureClientCanAccessCustomer, ensureCustomerExists, getDefaultCardPaymentMethodSummary, getProductWithAccessiblePrices, getEffectiveFreeTrial, getStripeCustomerForCustomerOrNull, getStripeTrialPeriodDays, grantProductToCustomer, isActiveSubscription, isAddOnProduct } from "@/lib/payments";
 import { bulldozerWriteSubscription } from "@/lib/payments/bulldozer-dual-write";
 import { getOwnedProductsForCustomer, getSubscriptionMapForCustomer } from "@/lib/payments/customer-data";
 import { getApplicationFeePercentOrUndefined } from "@/lib/payments/platform-fees";
@@ -67,6 +67,9 @@ export const POST = createSmartRouteHandler({
     const toProduct = getOrUndefined(products, body.to_product_id);
     if (!fromProduct || !toProduct) {
       throw new StatusError(400, "Product not found.");
+    }
+    if (toProduct.serverOnly && auth.type === "client") {
+      throw new KnownErrors.ProductDoesNotExist(body.to_product_id, "server_only");
     }
     if (fromProduct.customerType !== params.customer_type || toProduct.customerType !== params.customer_type) {
       throw new StatusError(400, "Product customer type does not match.");
@@ -172,7 +175,7 @@ export const POST = createSmartRouteHandler({
       }
     }
 
-    const priceEntries = typedEntries(toProduct.prices)
+    const priceEntries = typedEntries(getProductWithAccessiblePrices(toProduct, auth.type).prices)
       .filter(([, price]) => price.interval);
     if (priceEntries.length === 0) {
       throw new StatusError(400, "Price not found for target product.");

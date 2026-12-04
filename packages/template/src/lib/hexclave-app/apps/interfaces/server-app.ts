@@ -49,7 +49,7 @@ export type StackServerApp<HasTokenStore extends boolean = boolean, ProjectId ex
     useUser(options: GetCurrentUserOptions<HasTokenStore> & { or: 'anonymous' }): ProjectCurrentServerUser<ProjectId>,
     useUser(options?: GetCurrentUserOptions<HasTokenStore>): ProjectCurrentServerUser<ProjectId> | null,
     useUser(id: string): ServerUser | null,
-    useUser(options: { apiKey: string, or?: "return-null" | "anonymous" }): ServerUser | null,
+    useUser(options: { apiKey: string, or?: "return-null" | "anonymous", includeRestricted?: boolean }): ServerUser | null,
     useUser(options: { from: "convex", ctx: GenericQueryCtx<any>, or?: "return-null" | "anonymous" }): ServerUser | null,
     // END_PLATFORM
 
@@ -64,7 +64,7 @@ export type StackServerApp<HasTokenStore extends boolean = boolean, ProjectId ex
     getUser(options: GetCurrentUserOptions<HasTokenStore> & { or: 'anonymous' }): Promise<ProjectCurrentServerUser<ProjectId>>,
     getUser(options?: GetCurrentUserOptions<HasTokenStore>): Promise<ProjectCurrentServerUser<ProjectId> | null>,
     getUser(id: string): Promise<ServerUser | null>,
-    getUser(options: { apiKey: string, or?: "return-null" | "anonymous" }): Promise<ServerUser | null>,
+    getUser(options: { apiKey: string, or?: "return-null" | "anonymous", includeRestricted?: boolean }): Promise<ServerUser | null>,
     getUser(options: { from: "convex", ctx: GenericQueryCtx<any>, or?: "return-null" | "anonymous" }): Promise<ServerUser | null>,
 
     // note: we don't special-case 'anonymous' here to return non-null, see GetPartialUserOptions for more details

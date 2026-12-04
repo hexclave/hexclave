@@ -1,7 +1,7 @@
 {
   "name": "react-example",
   "private": true,
-  "version": "1.0.139",
+  "version": "1.0.140",
   "repository": "https://github.com/hexclave/hexclave",
   "type": "module",
   "scripts": {

@@ -1,6 +1,6 @@
 {
   "name": "@hexclave/swift-sdk",
-  "version": "1.0.139",
+  "version": "1.0.140",
   "private": true,
   "description": "Hexclave Swift SDK",
   "scripts": {

@@ -2,7 +2,7 @@ import "server-only";
 
 import { getEnvVariable } from "@hexclave/shared/dist/utils/env";
 import { HexclaveAssertionError } from "@hexclave/shared/dist/utils/errors";
-import { getPublicJwkSet, type PublicJwk } from "@hexclave/shared/dist/utils/jwt";
+import { getPublicJwkSet, type EcPublicJwk } from "@hexclave/shared/dist/utils/jwt";
 import * as jose from "jose";
 import { derivePrivateJwkFromSeed, SPACETIMEDB_SIGNING_KEY_DERIVATION_PURPOSE } from "../derive-private-jwk-from-seed";
 import { SPACETIMEDB_TOKEN_AUDIENCE } from "../spacetimedb-constants";
@@ -50,7 +50,7 @@ export async function signSpacetimeToken(options: { subject: string, expiresIn?:
     .sign(key);
 }
 
-export async function publicJwks(): Promise<{ keys: PublicJwk[] }> {
+export async function publicJwks(): Promise<{ keys: EcPublicJwk[] }> {
   return await getPublicJwkSet([privateJwk()]);
 }
 
