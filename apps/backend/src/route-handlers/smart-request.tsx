@@ -188,7 +188,7 @@ const parseAuth = withTraceSpan('smart request parseAuth', async (req: Request):
   const workflowRunToken = getWorkflowRunTokenForRequest({ requestType, secretServerKey });
 
   const extractUserIdAndRefreshTokenIdFromAccessToken = async (options: { token: string, projectId: string, allowAnonymous: boolean, allowRestricted: boolean }) => {
-    const result = await decodeAccessToken(options.token, { allowAnonymous: /* always true as we check for anonymous users later */ true, allowRestricted: /* always true as we check for restricted users later */ true });
+    const result = await decodeAccessToken(options.token, { allowAnonymous: /* always true as we check for anonymous users later */ true, allowRestricted: /* always true as we check for restricted users later */ true, expectedProjectId: options.projectId });
     if (result.status === "error") {
       throw result.error;
     }
@@ -218,6 +218,7 @@ const parseAuth = withTraceSpan('smart request parseAuth', async (req: Request):
       allowAnonymous: options.allowAnonymous,
       // Anonymous dev-environment tokens may be restricted; non-anonymous restricted tokens are rejected below after decoding.
       allowRestricted: options.allowAnonymous,
+      expectedProjectId: "internal",
     });
     if (result.status === "error") {
       if (KnownErrors.AccessTokenExpired.isInstance(result.error)) {

@@ -1,6 +1,7 @@
 import { ProductionModeError } from "@hexclave/shared/dist/helpers/production-mode";
 import { AdminUserProjectsCrud, ProjectsCrud } from "@hexclave/shared/dist/interface/crud/projects";
 import { ProjectOnboardingStatus } from "@hexclave/shared/dist/schema-fields";
+import { type JwtSigningAlgorithm } from "@hexclave/shared/dist/utils/jwt-algorithms";
 
 import { CompleteConfig, EnvironmentConfigNormalizedOverride, EnvironmentConfigOverrideOverride } from "@hexclave/shared/dist/config/schema";
 import type { AdminDeploymentDomainJson, AdminDeploymentJson, AdminDeploymentServiceLogLineJson, AdminDeploymentServiceOutcomeJson, AdminProjectSecretJson, AdminDeploymentServiceJson } from "@hexclave/shared/dist/interface/admin-interface";
@@ -235,6 +236,10 @@ export type AdminProjectUpdateOptions = {
    * Updates `project.requirePublishableClientKey` in the project-level config override.
    */
   requirePublishableClientKey?: boolean,
+  /**
+   * Updates `project.jwtSigningAlgorithm` in the project-level config override.
+   */
+  jwtSigningAlgorithm?: JwtSigningAlgorithm,
   logoUrl?: string | null,
   logoFullUrl?: string | null,
   logoDarkModeUrl?: string | null,
@@ -308,7 +313,7 @@ export function adminProjectUpdateOptionsToCrud(options: AdminProjectUpdateOptio
   };
 }
 
-export type AdminProjectCreateOptions = Omit<AdminProjectUpdateOptions, 'displayName'> & {
+export type AdminProjectCreateOptions = Omit<AdminProjectUpdateOptions, 'displayName' | 'jwtSigningAlgorithm'> & {
   displayName: string,
   teamId: string,
   isDevelopmentEnvironment?: boolean,
