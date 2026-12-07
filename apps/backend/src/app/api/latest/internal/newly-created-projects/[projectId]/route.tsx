@@ -1,6 +1,5 @@
-import { ensurePlatformAdmin } from "@/lib/platform-admin";
+import { ensureInternalProjectPlatformAdmin } from "@/lib/platform-admin";
 import { createSmartRouteHandler } from "@/route-handlers/smart-route-handler";
-import { KnownErrors } from "@hexclave/shared";
 import { ALL_APPS } from "@hexclave/shared/dist/apps/apps-config";
 import {
   adaptSchema,
@@ -15,7 +14,6 @@ import {
 import { StatusError } from "@hexclave/shared/dist/utils/errors";
 import {
   FEATURED_APP_IDS,
-  INTERNAL_PROJECT_ID,
   loadNewlyCreatedProjectDetail,
 } from "../helpers";
 import {
@@ -94,13 +92,7 @@ export const GET = createSmartRouteHandler({
     }).defined(),
   }),
   handler: async (req) => {
-    if (!req.auth.user) {
-      throw new KnownErrors.UserAuthenticationRequired();
-    }
-    if (req.auth.project.id !== INTERNAL_PROJECT_ID) {
-      throw new KnownErrors.ExpectedInternalProject();
-    }
-    await ensurePlatformAdmin(req.auth.user);
+    await ensureInternalProjectPlatformAdmin(req.auth);
 
     const detail = await loadNewlyCreatedProjectDetail(req.params.projectId, req.query.replay_cursor);
     if (detail == null) {

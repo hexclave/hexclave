@@ -1,3 +1,4 @@
+import { KnownErrors } from "@hexclave/shared";
 import { UsersCrud } from "@hexclave/shared/dist/interface/crud/users";
 import { StatusError } from "@hexclave/shared/dist/utils/errors";
 import { listManagedProjectIds } from "./projects";
@@ -13,13 +14,27 @@ import { listManagedProjectIds } from "./projects";
 // its owner team), so the internal project appears in that list only for platform
 // team members.
 
+const INTERNAL_PROJECT_ID = "internal";
+
 export async function isPlatformAdmin(user: UsersCrud["Admin"]["Read"]): Promise<boolean> {
   const managedProjectIds = await listManagedProjectIds(user);
-  return managedProjectIds.includes("internal");
+  return managedProjectIds.includes(INTERNAL_PROJECT_ID);
 }
 
-export async function ensurePlatformAdmin(user: UsersCrud["Admin"]["Read"]): Promise<void> {
-  if (!(await isPlatformAdmin(user))) {
-    throw new StatusError(403, "You do not have access to platform analytics.");
+// The user check isn't redundant with a route's auth schema: client auth is
+// satisfied by the (public) publishable key alone.
+export async function ensureInternalProjectPlatformAdmin(auth: {
+  project: { id: string },
+  user?: UsersCrud["Admin"]["Read"] | null,
+}): Promise<UsersCrud["Admin"]["Read"]> {
+  if (auth.user == null) {
+    throw new KnownErrors.UserAuthenticationRequired();
   }
+  if (auth.project.id !== INTERNAL_PROJECT_ID) {
+    throw new KnownErrors.ExpectedInternalProject();
+  }
+  if (!(await isPlatformAdmin(auth.user))) {
+    throw new StatusError(403, "This is only available to Hexclave platform admins.");
+  }
+  return auth.user;
 }
