@@ -39,7 +39,7 @@ sidebarTitle: FAQ
     Create the user from your test setup with [`hexclaveServerApp.createUser()`](/sdk/objects/hexclave-app). This is a server-side call, so run it in your test runner's setup code (for example, a Playwright global setup or fixture), not in the browser.
 
     ```typescript
-    const email = `e2e-${Date.now()}@example.com`;
+    const email = `e2e-${crypto.randomUUID()}@example.com`;
     const password = "test-password-123";
 
     const user = await hexclaveServerApp.createUser({
@@ -50,7 +50,7 @@ sidebarTitle: FAQ
     });
     ```
 
-    Your test then signs in through your app's sign-in page with that email and password. A unique email per run keeps parallel runs from colliding.
+    Your test then signs in through your app's sign-in page with that email and password. A random UUID in the email keeps parallel workers and repeated runs from creating users with the same email.
 
     Deleting test users afterwards is optional. To clean up, call `await user.delete()` on the server user. The [Delete user](/api/server/users/delete-user) REST endpoint does the same.
   </Accordion>
