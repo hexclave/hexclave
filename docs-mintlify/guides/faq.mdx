@@ -34,6 +34,26 @@ sidebarTitle: FAQ
   <Accordion title="Can I migrate my existing userbase to Hexclave?">
     Yes! You can [create users programmatically](/api/server/users/create-user) using our [REST API](/api/overview).
   </Accordion>
+
+  <Accordion title="How do I create test users for end-to-end tests, like Playwright?">
+    Create the user from your test setup with [`hexclaveServerApp.createUser()`](/sdk/objects/hexclave-app). This is a server-side call, so run it in your test runner's setup code (for example, a Playwright global setup or fixture), not in the browser.
+
+    ```typescript
+    const email = `e2e-${Date.now()}@example.com`;
+    const password = "test-password-123";
+
+    const user = await hexclaveServerApp.createUser({
+      primaryEmail: email,
+      primaryEmailVerified: true,
+      primaryEmailAuthEnabled: true,
+      password,
+    });
+    ```
+
+    Your test then signs in through your app's sign-in page with that email and password. A unique email per run keeps parallel runs from colliding.
+
+    Deleting test users afterwards is optional. To clean up, call `await user.delete()` on the server user. The [Delete user](/api/server/users/delete-user) REST endpoint does the same.
+  </Accordion>
 </AccordionGroup>
 
 ## Other
