@@ -14,6 +14,7 @@ import * as yup from "yup";
 import { PrismaClientTransaction, RawQuery, globalPrismaClient, rawQuery, retryTransaction } from "../../prisma-client";
 import { DEVELOPMENT_ENVIRONMENT_ENV_CONFIG_BLOCKED_MESSAGE, getEnvironmentConfigWriteBlockReason, isDevelopmentEnvironmentProject } from "../development-environment";
 import { listPermissionDefinitionsFromConfig } from "../permissions";
+import { getAccessTokenAlgorithmTransitionMs, getProjectJwtKeyScope, recordJwtSigningAlgorithmSwitch } from "../jwt-signing-algorithm-transitions";
 import { FrozenIdentityMemo, getCanonicalMigratedConfigOverride } from "./rendering-cache";
 import type { CapturedChange, ConfigAgentInFlightStage, GithubRepoRef } from "./repo-agent";
 
@@ -277,6 +278,12 @@ export function getOrganizationConfigOverrideQuery(options: OrganizationOptions)
 export async function setProjectConfigOverride(options: {
   projectId: string,
   projectConfigOverride: ProjectConfigOverride,
+  /**
+   * Whether to keep accepting access tokens signed with the previous JWT signing algorithm for a while if the override
+   * changes it (see jwt-signing-algorithm-transitions.tsx). Only set this to false for new projects, which don't have
+   * any access tokens yet.
+   */
+  recordJwtSigningAlgorithmSwitch?: boolean,
 }): Promise<void> {
   const newConfig = migrateConfigOverride("project", options.projectConfigOverride);
 
@@ -293,13 +300,44 @@ export async function setProjectConfigOverride(options: {
   if (overrideErrors.status === "error") {
     captureError("setProjectConfigOverride", new HexclaveAssertionError(`Config override is invalid — at a place where it should have already been validated! ${overrideErrors.error}`, { projectId: options.projectId }));
   }
-  await globalPrismaClient.project.update({
-    where: {
-      id: options.projectId,
-    },
-    data: {
-      projectConfigOverride: newConfig,
-    },
+  if (!(options.recordJwtSigningAlgorithmSwitch ?? true)) {
+    await globalPrismaClient.project.update({
+      where: {
+        id: options.projectId,
+      },
+      data: {
+        projectConfigOverride: newConfig,
+      },
+    });
+    return;
+  }
+
+  // The config change and the transition period of the previous signing algorithm are committed together, so token
+  // verification and the JWKS never see the new algorithm without the previous one still being accepted
+  await retryTransaction(globalPrismaClient, async (tx) => {
+    // serializes concurrent config writes of the project, so the old algorithm read below is the one being replaced
+    await tx.$queryRaw`SELECT 1 FROM "Project" WHERE "id" = ${options.projectId} FOR UPDATE`;
+    // `rawQuery` sends read-only queries to the read replica (even inside a transaction), which wouldn't see the update
+    // below, so these must not be marked read-only
+    const getSigningAlgorithm = async () => (await rawQuery(tx, {
+      ...getRenderedProjectConfigQuery({ projectId: options.projectId }),
+      readOnlyQuery: false,
+    })).project.jwtSigningAlgorithm;
+    const oldSigningAlgorithm = await getSigningAlgorithm();
+    await tx.project.update({
+      where: {
+        id: options.projectId,
+      },
+      data: {
+        projectConfigOverride: newConfig,
+      },
+    });
+    await recordJwtSigningAlgorithmSwitch(tx, {
+      keyScope: getProjectJwtKeyScope(options.projectId),
+      oldAlgorithm: oldSigningAlgorithm,
+      newAlgorithm: await getSigningAlgorithm(),
+      getTransitionMs: getAccessTokenAlgorithmTransitionMs,
+    });
   });
 }
 
@@ -877,6 +915,8 @@ export function setOrganizationConfigOverride(options: {
 export async function overrideProjectConfigOverride(options: {
   projectId: string,
   projectConfigOverrideOverride: ProjectConfigOverrideOverride,
+  /** See `setProjectConfigOverride`. */
+  recordJwtSigningAlgorithmSwitch?: boolean,
 }): Promise<ProjectConfigOverride> {
   // TODO put this in a serializable transaction (or a single SQL query) to prevent race conditions
   const oldConfig = await rawQuery(globalPrismaClient, getProjectConfigOverrideQuery(options));
@@ -888,6 +928,7 @@ export async function overrideProjectConfigOverride(options: {
   await setProjectConfigOverride({
     projectId: options.projectId,
     projectConfigOverride: newConfigUnmigrated,
+    recordJwtSigningAlgorithmSwitch: options.recordJwtSigningAlgorithmSwitch,
   });
 
   return newConfigUnmigrated;

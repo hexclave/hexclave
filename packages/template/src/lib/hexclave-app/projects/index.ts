@@ -227,6 +227,20 @@ export type AdminOwnedProject = {
   readonly app: StackAdminApp<false>,
 } & AdminProject;
 
+export type JwtSigningAlgorithmStatus = {
+  /** The algorithm new access tokens are signed with. */
+  signingAlgorithm: JwtSigningAlgorithm,
+  /**
+   * The algorithms whose access tokens are currently accepted: the signing algorithm (with `acceptedUntil: null`), and
+   * the algorithms the project switched away from recently, which are accepted until all tokens signed with them have
+   * expired.
+   */
+  acceptedAlgorithms: {
+    algorithm: JwtSigningAlgorithm,
+    acceptedUntil: Date | null,
+  }[],
+};
+
 export type AdminProjectUpdateOptions = {
   displayName?: string,
   description?: string,

@@ -151,6 +151,7 @@ describe.sequential("independent TV display persistence", () => {
 
   it("rejects display tokens issued for another audience", async () => {
     const token = await signJWT({
+      algorithm: "ES384",
       issuer: "hexclave-tv-display",
       audience: "another-service",
       expirationTime: "10min",

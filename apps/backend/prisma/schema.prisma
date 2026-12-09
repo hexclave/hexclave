@@ -2754,3 +2754,18 @@ model WorkflowScheduleCursor {
 
   @@id([tenancyId, workflowId, scheduleKey])
 }
+
+// JWT signing algorithms that a key scope (a project's access tokens, or one of the backend's internal token types)
+// no longer signs with, but still accepts for a limited time so that tokens issued before the switch stay valid until
+// they expire. Once `acceptedUntil` has passed, tokens signed with the algorithm are rejected.
+model RetiredJwtSigningAlgorithm {
+  // "project:<projectId>" for access tokens, or "internal:<token type>" for internal tokens
+  keyScope      String
+  algorithm     String
+  acceptedUntil DateTime
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@id([keyScope, algorithm])
+}

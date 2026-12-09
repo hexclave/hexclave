@@ -15,6 +15,7 @@ describe("analytics clickmap token helpers", () => {
 
   it("returns the project encoded in a valid clickmap token", async () => {
     const token = await signJWT({
+      algorithm: "ES384",
       issuer: "hexclave:analytics:clickmap",
       audience: "hexclave:analytics:clickmap-overlay",
       expirationTime: "24h",

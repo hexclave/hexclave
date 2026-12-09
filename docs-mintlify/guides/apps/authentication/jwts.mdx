@@ -24,7 +24,7 @@ Hexclave JWTs contain standardized headers and claims that power authentication 
 
 ### Header
 
-* **`alg`**: The signing algorithm configured for your project, `ES256` by default (see [Signing Algorithms](#signing-algorithms))
+* **`alg`**: The signing algorithm configured for your project (see [Signing Algorithms](#signing-algorithms))
 * **`kid`**: Identifies which public key from the JWKS should be used for verification
 
 ### Standard Claims
@@ -235,13 +235,13 @@ Each project signs its access tokens with one of the following algorithms, which
 
 | Algorithm | Key |
 |---|---|
-| `ES256` (default) | ECDSA, P-256 curve |
-| `ES384` | ECDSA, P-384 curve |
+| `ES256` | ECDSA, P-256 curve (default for projects created before December 2026, and for projects provisioned through integrations such as Neon) |
+| `ES384` (recommended) | ECDSA, P-384 curve (default for projects created in the dashboard since December 2026) |
 | `ES512` | ECDSA, P-521 curve |
 | `RS256`, `RS384`, `RS512` | RSA, 3072-bit key |
 
 * Don't hardcode the algorithm when verifying tokens. Read it from the matching key in the JWKS instead (`jose.createRemoteJWKSet` does this automatically).
-* Once you've changed the algorithm, the JWKS includes the keys of all EC algorithms (`ES256`, `ES384`, `ES512`) in addition to the keys of the configured algorithm, so EC-signed tokens issued before a change remain verifiable until they expire. The Hexclave API stops accepting tokens signed with an RSA algorithm within about 30 seconds of switching away from it, and clients then get a new token on their next refresh. External verifiers that still have the old keys in a cached JWKS may keep accepting such tokens until they expire.
+* When you change the algorithm, new access tokens are signed with the new algorithm immediately. Tokens signed with the previous algorithm stay accepted, and its keys stay in the JWKS, until all of them have expired (the access token lifetime plus a small margin, about 12 minutes by default). After that, tokens signed with the previous algorithm are rejected, and clients get a new token on their next refresh. **Project Settings** shows which algorithms are currently accepted, and until when.
 * Before changing the algorithm, make sure that every service verifying your tokens supports the new one. Verifiers that select the algorithm from the JWKS pick up the change automatically, but integrations configured with a fixed algorithm must be updated as well. For example, Convex only supports `ES256` and `RS256`, and needs `algorithm: "RS256"` passed to `getConvexProvidersConfig` for `RS256` projects.
 * Verifiers that cache the JWKS may need to refetch it after a change. Most libraries, including `jose`, do this automatically when they encounter an unknown `kid`.
 
