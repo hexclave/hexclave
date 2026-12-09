@@ -23,8 +23,11 @@ export function getJwtTimespanMs(timespan: string): number {
   // let jose parse the timespan, so every format it accepts for `setExpirationTime` is supported
   const token = new jose.UnsecuredJWT({}).setIssuedAt(now).setExpirationTime(timespan).encode();
   const exp = jose.decodeJwt(token).exp ?? throwErr("JWT has no expiration time", { timespan });
-  // jose computes the expiration from its own clock reading, which may be a second later than ours
-  return Math.max(0, exp - now) * 1000;
+  if (exp <= now) {
+    throw new HexclaveAssertionError("JWT expiration timespan must be positive", { timespan });
+  }
+  // jose computes the expiration from its own clock reading, so this may be up to a second longer than the timespan
+  return (exp - now) * 1000;
 }
 
 export function getAccessTokenExpirationTime(): string {
@@ -118,13 +121,18 @@ const legacyInternalJwtSigningAlgorithm = "ES256" satisfies JwtSigningAlgorithm;
 
 const internalTokenLegacyAcceptedUntil = new Map<string, Promise<Date>>();
 
+// During a rolling deploy, instances running the previous version keep signing legacy tokens after an instance running
+// this version has started the transition. This margin covers the time until they're all replaced.
+const internalTokenDeployMarginMs = 30 * 60 * 1000;
+
 /**
  * Returns the algorithms that verifiers of an internal token type should currently accept.
  *
  * Tokens signed with the legacy algorithm (by backend versions from before the switch) are accepted until
- * `maxTokenLifetimeMs` after this backend version first verified a token of this type. Every legacy token was signed
- * before this version was deployed, so all of them have expired by then; afterwards, only `internalJwtSigningAlgorithm`
- * is accepted. Signing doesn't need this lookup, so it can't fail because of it.
+ * `maxTokenLifetimeMs` plus a deploy margin after this backend version first verified a token of this type. Legacy
+ * tokens are only signed until the deploy has finished, so all of them have expired by then; afterwards, only
+ * `internalJwtSigningAlgorithm` is accepted. (If a deploy takes longer than the margin, tokens that old instances sign
+ * near its end can be rejected before they expire.) Signing doesn't need this lookup, so it can't fail because of it.
  */
 export async function getAcceptedInternalTokenAlgorithms(options: {
   tokenType: string,
@@ -136,7 +144,7 @@ export async function getAcceptedInternalTokenAlgorithms(options: {
     acceptedUntilPromise = (async () => {
       // The first backend instance to get here starts the transition. The row is never updated afterwards, so it's
       // safe to cache it for the lifetime of the process.
-      const acceptedUntil = utcTimestampSql(Date.now() + options.maxTokenLifetimeMs + 2 * 60 * 1000);
+      const acceptedUntil = utcTimestampSql(Date.now() + options.maxTokenLifetimeMs + internalTokenDeployMarginMs);
       await globalPrismaClient.$executeRaw`
         INSERT INTO "RetiredJwtSigningAlgorithm" ("keyScope", "algorithm", "acceptedUntil", "createdAt", "updatedAt")
         VALUES (${keyScope}, ${legacyInternalJwtSigningAlgorithm}, ${acceptedUntil}, NOW(), NOW())
@@ -169,6 +177,8 @@ import.meta.vitest?.describe("JWT signing algorithm transitions", () => {
     close(getJwtTimespanMs("+2 days"), 2 * 24 * 60 * 60 * 1000);
     close(getJwtTimespanMs("1.5h from now"), 90 * 60 * 1000);
     expect(() => getJwtTimespanMs("10 lightyears")).toThrow();
+    expect(() => getJwtTimespanMs("0s")).toThrow();
+    expect(() => getJwtTimespanMs("10min ago")).toThrow();
   });
 
   test("getAcceptedJwtSigningAlgorithms", () => {
