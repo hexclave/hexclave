@@ -300,26 +300,45 @@ export async function setProjectConfigOverride(options: {
   if (overrideErrors.status === "error") {
     captureError("setProjectConfigOverride", new HexclaveAssertionError(`Config override is invalid — at a place where it should have already been validated! ${overrideErrors.error}`, { projectId: options.projectId }));
   }
-  const recordSwitch = options.recordJwtSigningAlgorithmSwitch ?? true;
-  const getSigningAlgorithm = async () => (await rawQuery(globalPrismaClient, getRenderedProjectConfigQuery({ projectId: options.projectId }))).project.jwtSigningAlgorithm;
-  const oldSigningAlgorithm = recordSwitch ? await getSigningAlgorithm() : null;
-  await globalPrismaClient.project.update({
-    where: {
-      id: options.projectId,
-    },
-    data: {
-      projectConfigOverride: newConfig,
-    },
-  });
-  if (oldSigningAlgorithm !== null) {
-    const newSigningAlgorithm = await getSigningAlgorithm();
-    await recordJwtSigningAlgorithmSwitch(globalPrismaClient, {
+  if (!(options.recordJwtSigningAlgorithmSwitch ?? true)) {
+    await globalPrismaClient.project.update({
+      where: {
+        id: options.projectId,
+      },
+      data: {
+        projectConfigOverride: newConfig,
+      },
+    });
+    return;
+  }
+
+  // The config change and the transition period of the previous signing algorithm are committed together, so token
+  // verification and the JWKS never see the new algorithm without the previous one still being accepted
+  await retryTransaction(globalPrismaClient, async (tx) => {
+    // serializes concurrent config writes of the project, so the old algorithm read below is the one being replaced
+    await tx.$queryRaw`SELECT 1 FROM "Project" WHERE "id" = ${options.projectId} FOR UPDATE`;
+    // `rawQuery` sends read-only queries to the read replica (even inside a transaction), which wouldn't see the update
+    // below, so these must not be marked read-only
+    const getSigningAlgorithm = async () => (await rawQuery(tx, {
+      ...getRenderedProjectConfigQuery({ projectId: options.projectId }),
+      readOnlyQuery: false,
+    })).project.jwtSigningAlgorithm;
+    const oldSigningAlgorithm = await getSigningAlgorithm();
+    await tx.project.update({
+      where: {
+        id: options.projectId,
+      },
+      data: {
+        projectConfigOverride: newConfig,
+      },
+    });
+    await recordJwtSigningAlgorithmSwitch(tx, {
       keyScope: getProjectJwtKeyScope(options.projectId),
       oldAlgorithm: oldSigningAlgorithm,
-      newAlgorithm: newSigningAlgorithm,
-      transitionMs: getAccessTokenAlgorithmTransitionMs(),
+      newAlgorithm: await getSigningAlgorithm(),
+      getTransitionMs: getAccessTokenAlgorithmTransitionMs,
     });
-  }
+  });
 }
 
 export async function setBranchConfigOverride(options: {

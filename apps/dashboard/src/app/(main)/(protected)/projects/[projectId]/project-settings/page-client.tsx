@@ -64,6 +64,13 @@ function useCurrentTime(intervalMs: number) {
   return now;
 }
 
+function formatDeadline(deadline: Date, now: number) {
+  const isToday = deadline.toDateString() === new Date(now).toDateString();
+  return isToday
+    ? deadline.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+    : deadline.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+}
+
 function formatMinutesLeft(millis: number) {
   const minutes = Math.ceil(millis / 60_000);
   return minutes <= 1 ? "less than a minute left" : `${minutes} minutes left`;
@@ -571,7 +578,7 @@ export default function PageClient() {
                     <span className="text-muted-foreground">
                       {accepted.acceptedUntil === null
                         ? "signs new access tokens"
-                        : `previous algorithm, accepted until ${accepted.acceptedUntil.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} (${formatMinutesLeft(accepted.acceptedUntil.getTime() - now)})`}
+                        : `previous algorithm, accepted until ${formatDeadline(accepted.acceptedUntil, now)} (${formatMinutesLeft(accepted.acceptedUntil.getTime() - now)})`}
                     </span>
                   </li>
                 ))}

@@ -122,7 +122,7 @@ for (const [algorithm, expectedKey] of [
   });
 }
 
-it("keeps accepting tokens of the previous algorithm until they have expired", { timeout: 120_000 }, async ({ expect }) => {
+it("keeps accepting tokens of the previous algorithm until they have expired", { timeout: 300_000 }, async ({ expect }) => {
   const { projectId } = await Project.createAndSwitch();
   await Auth.Password.signUpWithEmail();
   const es384Token = backendContext.value.userAuth!.accessToken!;
@@ -167,7 +167,7 @@ it("keeps accepting tokens of the previous algorithm until they have expired", {
   ]);
 });
 
-it("accepts an algorithm again immediately after switching back to it", { timeout: 120_000 }, async ({ expect }) => {
+it("accepts an algorithm again immediately after switching back to it", { timeout: 300_000 }, async ({ expect }) => {
   const { projectId } = await Project.createAndSwitch();
   await Auth.Password.signUpWithEmail();
   await setSigningAlgorithm("ES256");

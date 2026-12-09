@@ -139,8 +139,6 @@ async function getAcceptedDisplayAccessTokenAlgorithms() {
 }
 
 async function signDisplayAccessToken(display: DisplayRow, credentialId: string): Promise<string> {
-  // Starts the transition away from the legacy algorithm (see `getAcceptedInternalTokenAlgorithms`)
-  await getAcceptedDisplayAccessTokenAlgorithms();
   return await signJWT({
     algorithm: internalJwtSigningAlgorithm,
     issuer: TV_DISPLAY_ISSUER,
@@ -159,11 +157,13 @@ export async function decodeDisplayAccessToken(token: string): Promise<{
   credentialVersion: number,
   credentialId: string,
 } | null> {
+  // outside the try block, so database errors aren't reported as invalid tokens
+  const allowedAlgorithms = await getAcceptedDisplayAccessTokenAlgorithms();
   try {
     const payload = await verifyJWT({
       allowedIssuers: [TV_DISPLAY_ISSUER],
       jwt: token,
-      allowedAlgorithms: await getAcceptedDisplayAccessTokenAlgorithms(),
+      allowedAlgorithms,
     });
     return await DisplayAccessTokenSchema.validate(payload, { strict: true });
   } catch {

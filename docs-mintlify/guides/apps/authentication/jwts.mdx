@@ -235,8 +235,8 @@ Each project signs its access tokens with one of the following algorithms, which
 
 | Algorithm | Key |
 |---|---|
-| `ES256` | ECDSA, P-256 curve (projects created before December 2026) |
-| `ES384` (recommended) | ECDSA, P-384 curve (projects created since December 2026) |
+| `ES256` | ECDSA, P-256 curve (default for projects created before December 2026, and for projects provisioned through integrations such as Neon) |
+| `ES384` (recommended) | ECDSA, P-384 curve (default for projects created in the dashboard since December 2026) |
 | `ES512` | ECDSA, P-521 curve |
 | `RS256`, `RS384`, `RS512` | RSA, 3072-bit key |
 

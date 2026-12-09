@@ -10,7 +10,7 @@ import { generateSecureRandomString } from '@hexclave/shared/dist/utils/crypto';
 import { getEnvVariable } from '@hexclave/shared/dist/utils/env';
 import { captureError, HexclaveAssertionError, throwErr } from '@hexclave/shared/dist/utils/errors';
 import { decodeJwtAlgorithm, getPrivateJwks, getPublicJwkSet, signJWT, verifyJWT } from '@hexclave/shared/dist/utils/jwt';
-import { defaultJwtSigningAlgorithm, isJwtSigningAlgorithm, isRsaJwtSigningAlgorithm, type JwtSigningAlgorithm } from '@hexclave/shared/dist/utils/jwt-algorithms';
+import { isJwtSigningAlgorithm, isRsaJwtSigningAlgorithm, type JwtSigningAlgorithm } from '@hexclave/shared/dist/utils/jwt-algorithms';
 import { Result } from '@hexclave/shared/dist/utils/results';
 import { traceSpan } from '@hexclave/shared/dist/utils/telemetry';
 import { turnstileResultValues } from '@hexclave/shared/dist/utils/turnstile';
@@ -151,9 +151,11 @@ export async function getProjectJwtSigningStatus(projectId: string) {
 }
 
 // Caches the signing info of projects for a short time, so verifying access tokens doesn't need a database query on
-// every request. Tokens are only rejected after re-fetching the info, so a newly configured algorithm is accepted
-// immediately. (Retired algorithms are accepted until a fixed point in time, so a stale cache entry never makes them
-// acceptable for longer.)
+// every request. Only info that accepted a token is cached, and tokens are only rejected after re-fetching the info, so
+// a newly configured algorithm is accepted immediately and unknown projects can't evict cache entries. A stale entry can
+// keep accepting the previous algorithm for at most the TTL after a switch, which is shorter than every transition
+// period (see `getAccessTokenAlgorithmTransitionMs`); retired algorithms expire at a fixed point in time, so a stale
+// entry never extends their transition period.
 const projectJwtSigningInfoCache = new Map<string, { info: ProjectJwtSigningInfo, expiresAt: number }>();
 const projectJwtSigningInfoCacheTtlMs = 30_000;
 const maxProjectJwtSigningInfoCacheSize = 10_000;
@@ -165,16 +167,17 @@ async function isAlgorithmAcceptedForProject(projectId: string, algorithm: JwtSi
 
   const info = await getProjectJwtSigningInfo(projectId);
   projectJwtSigningInfoCache.delete(projectId);
+  if (!isAccepted(info)) return false;
   if (projectJwtSigningInfoCache.size >= maxProjectJwtSigningInfoCacheSize) {
     projectJwtSigningInfoCache.delete(projectJwtSigningInfoCache.keys().next().value!);
   }
   projectJwtSigningInfoCache.set(projectId, { info, expiresAt: Date.now() + projectJwtSigningInfoCacheTtlMs });
-  return isAccepted(info);
+  return true;
 }
 
 /**
  * Returns the algorithm new access tokens of the project are signed with. Like the access token verification, this may
- * be up to 30 seconds out of date.
+ * be up to 30 seconds out of date, which is much shorter than the transition period after a switch.
  */
 export async function getProjectJwtSigningAlgorithm(projectId: string): Promise<JwtSigningAlgorithm> {
   const cached = projectJwtSigningInfoCache.get(projectId);
@@ -198,12 +201,11 @@ export async function getPublicProjectJwkSet(projectId: string, options: { allow
   const privateJwks = (await Promise.all(algorithms.flatMap((algorithm) => userTypes.map(
     (userType) => getPrivateJwks({ audience: getAudience(projectId, userType), algorithm }),
   )))).flat();
-  // Projects that never changed their algorithm keep the long cache lifetime they always had; the others get a shorter
-  // one, so verifiers pick up new keys sooner after a switch
-  const hasChangedAlgorithm = signingInfo.algorithm !== defaultJwtSigningAlgorithm || signingInfo.retiredAlgorithms.length > 0;
   return {
     jwkSet: await getPublicJwkSet(privateJwks),
-    cacheMaxAgeSeconds: hasChangedAlgorithm ? 300 : 3600,
+    // Shorter than every transition period, so verifiers that honor the cache headers drop the keys of a retired
+    // algorithm soon after the backend stops accepting it, and pick up the keys of a new algorithm soon after a switch
+    cacheMaxAgeSeconds: 300,
   };
 }
 

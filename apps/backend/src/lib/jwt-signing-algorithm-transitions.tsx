@@ -1,8 +1,9 @@
 import { Prisma } from "@/generated/prisma/client";
 import { PrismaClientTransaction, RawQuery, globalPrismaClient, rawQuery } from "@/prisma-client";
 import { getEnvVariable } from "@hexclave/shared/dist/utils/env";
-import { HexclaveAssertionError } from "@hexclave/shared/dist/utils/errors";
+import { HexclaveAssertionError, throwErr } from "@hexclave/shared/dist/utils/errors";
 import { isJwtSigningAlgorithm, type JwtSigningAlgorithm } from "@hexclave/shared/dist/utils/jwt-algorithms";
+import * as jose from "jose";
 
 // When a key scope (a project's access tokens, or one of the backend's internal token types) switches to a new JWT
 // signing algorithm, the previous algorithm is "retired": tokens signed with it are still accepted until the longest-lived
@@ -14,25 +15,16 @@ export type RetiredJwtSigningAlgorithm = {
   acceptedUntil: Date,
 };
 
-const timespanUnitsInSeconds: [RegExp, number][] = [
-  [/^(seconds?|secs?|s)$/, 1],
-  [/^(minutes?|mins?|m)$/, 60],
-  [/^(hours?|hrs?|h)$/, 60 * 60],
-  [/^(days?|d)$/, 24 * 60 * 60],
-  [/^(weeks?|w)$/, 7 * 24 * 60 * 60],
-  [/^(years?|yrs?|y)$/, 365.25 * 24 * 60 * 60],
-];
-
 /**
- * Parses a positive timespan in the format that `jose` accepts for JWT expiration times (eg. "10min" or "1 hour").
+ * Returns the length of a JWT expiration timespan (eg. "10min" or "1 hour"), as interpreted by `jose`.
  */
-export function parseJwtTimespanMs(timespan: string): number {
-  const match = /^(\d+|\d+\.\d+) ?([a-z]+)$/i.exec(timespan.trim());
-  const unit = match && timespanUnitsInSeconds.find(([regex]) => regex.test(match[2].toLowerCase()));
-  if (!match || !unit) {
-    throw new HexclaveAssertionError("Invalid JWT timespan", { timespan });
-  }
-  return Math.round(Number(match[1]) * unit[1] * 1000);
+export function getJwtTimespanMs(timespan: string): number {
+  const now = Math.floor(Date.now() / 1000);
+  // let jose parse the timespan, so every format it accepts for `setExpirationTime` is supported
+  const token = new jose.UnsecuredJWT({}).setIssuedAt(now).setExpirationTime(timespan).encode();
+  const exp = jose.decodeJwt(token).exp ?? throwErr("JWT has no expiration time", { timespan });
+  // jose computes the expiration from its own clock reading, which may be a second later than ours
+  return Math.max(0, exp - now) * 1000;
 }
 
 export function getAccessTokenExpirationTime(): string {
@@ -46,7 +38,12 @@ export function getAccessTokenExpirationTime(): string {
  * margin for clock skew and requests that are still in flight.
  */
 export function getAccessTokenAlgorithmTransitionMs(): number {
-  return Math.max(parseJwtTimespanMs(getAccessTokenExpirationTime()), 5 * 60 * 1000) + 2 * 60 * 1000;
+  return Math.max(getJwtTimespanMs(getAccessTokenExpirationTime()), 5 * 60 * 1000) + 2 * 60 * 1000;
+}
+
+/** A SQL expression for the given time as a UTC `TIMESTAMP` (without time zone), independent of the session time zone. */
+function utcTimestampSql(millisSinceEpoch: number) {
+  return Prisma.sql`(to_timestamp(${String(millisSinceEpoch)}::numeric / 1000) AT TIME ZONE 'UTC')`;
 }
 
 export function getProjectJwtKeyScope(projectId: string) {
@@ -58,13 +55,15 @@ export function getRetiredJwtSigningAlgorithmsQuery(keyScope: string): RawQuery<
     supportedPrismaClients: ["global"],
     // Read from the primary, so a switch is visible immediately after it was made
     readOnlyQuery: false,
+    // `acceptedUntil` is a UTC timestamp without time zone; read it as milliseconds since the epoch, so it doesn't depend
+    // on how timestamps are serialized or which time zone the server is in
     sql: Prisma.sql`
-      SELECT "algorithm", "acceptedUntil"
+      SELECT "algorithm", (EXTRACT(EPOCH FROM "acceptedUntil") * 1000)::float8 AS "acceptedUntilMillis"
       FROM "RetiredJwtSigningAlgorithm"
       WHERE "keyScope" = ${keyScope}
     `,
-    postProcess: (rows: { algorithm: string, acceptedUntil: Date | string }[]) => rows.flatMap((row) => isJwtSigningAlgorithm(row.algorithm)
-      ? [{ algorithm: row.algorithm, acceptedUntil: new Date(row.acceptedUntil) }]
+    postProcess: (rows: { algorithm: string, acceptedUntilMillis: number | string }[]) => rows.flatMap((row) => isJwtSigningAlgorithm(row.algorithm)
+      ? [{ algorithm: row.algorithm, acceptedUntil: new Date(Number(row.acceptedUntilMillis)) }]
       : []),
   };
 }
@@ -86,17 +85,17 @@ export function getAcceptedJwtSigningAlgorithms(options: {
 }
 
 /**
- * Records that a key scope switched from one signing algorithm to another. Tokens signed with the old algorithm stay
- * accepted for `transitionMs`; the new algorithm is no longer retired (if it was before).
+ * Records that a key scope switched from one signing algorithm to another (if it did). Tokens signed with the old
+ * algorithm stay accepted for `getTransitionMs()`; the new algorithm is no longer retired (if it was before).
  */
 export async function recordJwtSigningAlgorithmSwitch(tx: PrismaClientTransaction, options: {
   keyScope: string,
   oldAlgorithm: JwtSigningAlgorithm,
   newAlgorithm: JwtSigningAlgorithm,
-  transitionMs: number,
+  getTransitionMs: () => number,
 }) {
   if (options.oldAlgorithm === options.newAlgorithm) return;
-  const acceptedUntil = new Date(Date.now() + options.transitionMs);
+  const acceptedUntil = utcTimestampSql(Date.now() + options.getTransitionMs());
   await tx.$executeRaw`
     INSERT INTO "RetiredJwtSigningAlgorithm" ("keyScope", "algorithm", "acceptedUntil", "createdAt", "updatedAt")
     VALUES (${options.keyScope}, ${options.oldAlgorithm}, ${acceptedUntil}, NOW(), NOW())
@@ -123,8 +122,9 @@ const internalTokenLegacyAcceptedUntil = new Map<string, Promise<Date>>();
  * Returns the algorithms that verifiers of an internal token type should currently accept.
  *
  * Tokens signed with the legacy algorithm (by backend versions from before the switch) are accepted until
- * `maxTokenLifetimeMs` after this backend version first signed or verified a token of this type, ie. after it was
- * deployed; afterwards, only `internalJwtSigningAlgorithm` is accepted.
+ * `maxTokenLifetimeMs` after this backend version first verified a token of this type. Every legacy token was signed
+ * before this version was deployed, so all of them have expired by then; afterwards, only `internalJwtSigningAlgorithm`
+ * is accepted. Signing doesn't need this lookup, so it can't fail because of it.
  */
 export async function getAcceptedInternalTokenAlgorithms(options: {
   tokenType: string,
@@ -136,7 +136,7 @@ export async function getAcceptedInternalTokenAlgorithms(options: {
     acceptedUntilPromise = (async () => {
       // The first backend instance to get here starts the transition. The row is never updated afterwards, so it's
       // safe to cache it for the lifetime of the process.
-      const acceptedUntil = new Date(Date.now() + options.maxTokenLifetimeMs + 2 * 60 * 1000);
+      const acceptedUntil = utcTimestampSql(Date.now() + options.maxTokenLifetimeMs + 2 * 60 * 1000);
       await globalPrismaClient.$executeRaw`
         INSERT INTO "RetiredJwtSigningAlgorithm" ("keyScope", "algorithm", "acceptedUntil", "createdAt", "updatedAt")
         VALUES (${keyScope}, ${legacyInternalJwtSigningAlgorithm}, ${acceptedUntil}, NOW(), NOW())
@@ -161,15 +161,14 @@ export async function getAcceptedInternalTokenAlgorithms(options: {
 import.meta.vitest?.describe("JWT signing algorithm transitions", () => {
   const { test, expect } = import.meta.vitest!;
 
-  test("parseJwtTimespanMs", () => {
-    expect(parseJwtTimespanMs("10min")).toBe(10 * 60 * 1000);
-    expect(parseJwtTimespanMs("30s")).toBe(30 * 1000);
-    expect(parseJwtTimespanMs("1 hour")).toBe(60 * 60 * 1000);
-    expect(parseJwtTimespanMs("1.5h")).toBe(90 * 60 * 1000);
-    expect(parseJwtTimespanMs("2 days")).toBe(2 * 24 * 60 * 60 * 1000);
-    expect(() => parseJwtTimespanMs("-10min")).toThrow();
-    expect(() => parseJwtTimespanMs("10 lightyears")).toThrow();
-    expect(() => parseJwtTimespanMs("")).toThrow();
+  test("getJwtTimespanMs", () => {
+    const close = (actual: number, expected: number) => expect(Math.abs(actual - expected)).toBeLessThanOrEqual(1000);
+    close(getJwtTimespanMs("10min"), 10 * 60 * 1000);
+    close(getJwtTimespanMs("30s"), 30 * 1000);
+    close(getJwtTimespanMs("1 hour"), 60 * 60 * 1000);
+    close(getJwtTimespanMs("+2 days"), 2 * 24 * 60 * 60 * 1000);
+    close(getJwtTimespanMs("1.5h from now"), 90 * 60 * 1000);
+    expect(() => getJwtTimespanMs("10 lightyears")).toThrow();
   });
 
   test("getAcceptedJwtSigningAlgorithms", () => {

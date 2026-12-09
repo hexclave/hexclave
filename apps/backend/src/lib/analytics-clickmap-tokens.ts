@@ -40,8 +40,6 @@ export async function createAnalyticsClickmapToken(options: {
 }): Promise<{ token: string, origin: string, expiresAtMillis: number }> {
   const origin = validateTrustedOrigin(options.tenancy, options.origin);
   const expiresAtMillis = Date.now() + CLICKMAP_TOKEN_TTL_MS;
-  // Starts the transition away from the legacy algorithm (see `getAcceptedInternalTokenAlgorithms`)
-  await getAcceptedClickmapTokenAlgorithms();
   const token = await signJWT({
     algorithm: internalJwtSigningAlgorithm,
     issuer: CLICKMAP_TOKEN_ISSUER,

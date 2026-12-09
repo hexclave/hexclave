@@ -38,12 +38,13 @@ import { getConvexProvidersConfig } from "@hexclave/js";  // Vanilla JS
 export default {
   providers: getConvexProvidersConfig({
     projectId: process.env.HEXCLAVE_PROJECT_ID,  // or: process.env.NEXT_PUBLIC_HEXCLAVE_PROJECT_ID
+    algorithm: "RS256",  // only if your project signs with RS256; leave it out for ES256 (see the note below)
   }),
 }
 ```
 
 <Note>
-Convex only supports the `ES256` and `RS256` [JWT signing algorithms](/guides/apps/authentication/jwts#signing-algorithms), but new projects sign their access tokens with `ES384`. Before connecting Convex, switch your project to `RS256` in the dashboard under **Project Settings → Access Token Signing**, and pass `algorithm: "RS256"` to `getConvexProvidersConfig`. (Projects created before December 2026 use `ES256`, which works with the default `algorithm`.)
+Convex only supports the `ES256` and `RS256` [JWT signing algorithms](/guides/apps/authentication/jwts#signing-algorithms), but projects created in the dashboard sign their access tokens with `ES384`. Before connecting Convex, check the algorithm under **Project Settings → Access Token Signing**. If it's `ES256`, the default `algorithm` works. Otherwise, switch the project to `RS256` and pass `algorithm: "RS256"` to `getConvexProvidersConfig`.
 </Note>
 
 Then, update your Convex client to use Hexclave:

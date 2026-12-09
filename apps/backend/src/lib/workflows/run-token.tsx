@@ -131,8 +131,6 @@ export async function createWorkflowRunToken(options: WorkflowRunTokenClaims & {
   if (options.expiresInMs > WORKFLOW_RUN_TOKEN_MAX_LIFETIME_MS) {
     throwErr("Workflow run token TTL must not exceed the maximum lifetime", { expiresInMs: options.expiresInMs });
   }
-  // Starts the transition away from the legacy algorithm (see `getAcceptedInternalTokenAlgorithms`)
-  await getAcceptedWorkflowRunTokenAlgorithms();
   const jwt = await signJWT({
     algorithm: internalJwtSigningAlgorithm,
     issuer: WORKFLOW_RUN_TOKEN_ISSUER,
