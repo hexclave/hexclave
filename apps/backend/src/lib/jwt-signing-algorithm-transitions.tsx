@@ -19,15 +19,23 @@ export type RetiredJwtSigningAlgorithm = {
  * Returns the length of a JWT expiration timespan (eg. "10min" or "1 hour"), as interpreted by `jose`.
  */
 export function getJwtTimespanMs(timespan: string): number {
-  const now = Math.floor(Date.now() / 1000);
-  // let jose parse the timespan, so every format it accepts for `setExpirationTime` is supported
-  const token = new jose.UnsecuredJWT({}).setIssuedAt(now).setExpirationTime(timespan).encode();
-  const exp = jose.decodeJwt(token).exp ?? throwErr("JWT has no expiration time", { timespan });
-  if (exp <= now) {
-    throw new HexclaveAssertionError("JWT expiration timespan must be positive", { timespan });
+  const epochSeconds = () => Math.floor(Date.now() / 1000);
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const before = epochSeconds();
+    // let jose parse the timespan, so every format it accepts for `setExpirationTime` is supported; it adds the
+    // timespan to its own clock reading
+    const token = new jose.UnsecuredJWT({}).setExpirationTime(timespan).encode();
+    const exp = jose.decodeJwt(token).exp ?? throwErr("JWT has no expiration time", { timespan });
+    if (epochSeconds() !== before) {
+      // jose's clock reading may have been in either second, so measure again
+      continue;
+    }
+    if (exp <= before) {
+      throw new HexclaveAssertionError("JWT expiration timespan must be positive", { timespan });
+    }
+    return (exp - before) * 1000;
   }
-  // jose computes the expiration from its own clock reading, so this may be up to a second longer than the timespan
-  return (exp - now) * 1000;
+  throw new HexclaveAssertionError("Could not measure the JWT expiration timespan", { timespan });
 }
 
 export function getAccessTokenExpirationTime(): string {
@@ -170,12 +178,11 @@ import.meta.vitest?.describe("JWT signing algorithm transitions", () => {
   const { test, expect } = import.meta.vitest!;
 
   test("getJwtTimespanMs", () => {
-    const close = (actual: number, expected: number) => expect(Math.abs(actual - expected)).toBeLessThanOrEqual(1000);
-    close(getJwtTimespanMs("10min"), 10 * 60 * 1000);
-    close(getJwtTimespanMs("30s"), 30 * 1000);
-    close(getJwtTimespanMs("1 hour"), 60 * 60 * 1000);
-    close(getJwtTimespanMs("+2 days"), 2 * 24 * 60 * 60 * 1000);
-    close(getJwtTimespanMs("1.5h from now"), 90 * 60 * 1000);
+    expect(getJwtTimespanMs("10min")).toBe(10 * 60 * 1000);
+    expect(getJwtTimespanMs("30s")).toBe(30 * 1000);
+    expect(getJwtTimespanMs("1 hour")).toBe(60 * 60 * 1000);
+    expect(getJwtTimespanMs("+2 days")).toBe(2 * 24 * 60 * 60 * 1000);
+    expect(getJwtTimespanMs("1.5h from now")).toBe(90 * 60 * 1000);
     expect(() => getJwtTimespanMs("10 lightyears")).toThrow();
     expect(() => getJwtTimespanMs("0s")).toThrow();
     expect(() => getJwtTimespanMs("10min ago")).toThrow();
