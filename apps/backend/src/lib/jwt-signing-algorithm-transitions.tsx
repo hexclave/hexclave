@@ -188,6 +188,24 @@ import.meta.vitest?.describe("JWT signing algorithm transitions", () => {
     expect(() => getJwtTimespanMs("10min ago")).toThrow();
   });
 
+  test("getJwtTimespanMs measures again if the clock crosses a second boundary", () => {
+    const { vi } = import.meta.vitest!;
+    vi.useFakeTimers();
+    try {
+      // jose reads the (fake) clock with `new Date()`, which is already in the next second
+      vi.setSystemTime(1_001_000);
+      // our first reading is still in the previous second, so the first measurement is discarded
+      const dateNow = vi.spyOn(Date, "now").mockReturnValueOnce(1_000_999);
+      expect(getJwtTimespanMs("10min")).toBe(10 * 60 * 1000);
+      expect(getJwtTimespanMs("1s")).toBe(1000);
+      expect(() => getJwtTimespanMs("0s")).toThrow();
+      expect(dateNow).toHaveBeenCalledTimes(2 + 2 + 2 + 2);
+    } finally {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    }
+  });
+
   test("getAcceptedJwtSigningAlgorithms", () => {
     const now = new Date("2026-12-09T12:00:00Z");
     const minutesFromNow = (minutes: number) => new Date(now.getTime() + minutes * 60 * 1000);
