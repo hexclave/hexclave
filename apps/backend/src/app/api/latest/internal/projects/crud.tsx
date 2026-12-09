@@ -1,3 +1,4 @@
+import { newProjectJwtSigningAlgorithm } from "@hexclave/shared/dist/utils/jwt-algorithms";
 import { renderedOrganizationConfigToProjectCrud } from "@/lib/config";
 import { createOrUpdateProjectWithLegacyConfig, getProjectQuery, listManagedProjectIds } from "@/lib/projects";
 import { ensureTeamMembershipExists } from "@/lib/request-checks";
@@ -34,6 +35,7 @@ export const adminUserProjectsCrudHandlers = createLazyProxy(() => createCrudHan
 
     const project = await createOrUpdateProjectWithLegacyConfig({
       type: 'create',
+      jwtSigningAlgorithm: newProjectJwtSigningAlgorithm,
       data: {
         ...data,
         config: {

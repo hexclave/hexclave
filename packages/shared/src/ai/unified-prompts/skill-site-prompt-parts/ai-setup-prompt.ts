@@ -46,6 +46,8 @@ export const convexSetupPrompt = deindent`
         }),
       };
       \`\`\`
+
+      Convex only supports the ES256 and RS256 JWT signing algorithms, but new Hexclave projects sign access tokens with ES384. Check the \`alg\` of the first key in \`https://api.hexclave.com/api/v1/projects/<project-id>/.well-known/jwks.json\`: for ES256, leave \`algorithm\` out; for RS256, set \`algorithm: "RS256"\`; for anything else, ask the user to switch the project to RS256 in the Hexclave dashboard under Project Settings → Access Token Signing, then set \`algorithm: "RS256"\`.
     </Step>
 
     <Step title="Connect Convex clients to Hexclave">
@@ -359,7 +361,7 @@ function getRestBackendSetupPrompt(kind: "python" | "rest-api") {
     1. Read the access token from the \`x-stack-access-token\` header.
     2. Fetch the JWKS from:
        https://api.hexclave.com/api/v1/projects/<your-project-id>/.well-known/jwks.json
-    3. Verify the JWT signature with the algorithm of the matching JWKS key (ES256 unless the project is configured otherwise).
+    3. Verify the JWT signature with the algorithm of the matching JWKS key (don't hardcode it; new projects use ES384).
     4. Verify the token audience is your Hexclave project ID.
     5. Use the \`sub\` claim as the authenticated user ID.
     6. Reject the request if any verification step fails.

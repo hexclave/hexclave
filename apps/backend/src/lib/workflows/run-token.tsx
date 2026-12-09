@@ -1,3 +1,4 @@
+import { getAcceptedInternalTokenAlgorithms, internalJwtSigningAlgorithm } from "@/lib/jwt-signing-algorithm-transitions";
 import { globalPrismaClient } from "@/prisma-client";
 import { KnownErrors } from "@hexclave/shared";
 import { throwErr } from "@hexclave/shared/dist/utils/errors";
@@ -75,6 +76,12 @@ export const WORKFLOW_RUN_TOKEN_PREFIX = "wrt_";
 // deliberately does not — that avoids the cloud-host-alias problem that
 // access tokens have to carry).
 const WORKFLOW_RUN_TOKEN_ISSUER = "hexclave-workflow-engine";
+// Upper bound for `expiresInMs`; verifiers rely on it when switching signing algorithms
+const WORKFLOW_RUN_TOKEN_MAX_LIFETIME_MS = 60 * 60 * 1000;
+
+async function getAcceptedWorkflowRunTokenAlgorithms() {
+  return await getAcceptedInternalTokenAlgorithms({ tokenType: "workflow-run", maxTokenLifetimeMs: WORKFLOW_RUN_TOKEN_MAX_LIFETIME_MS });
+}
 const WORKFLOW_RUN_TOKEN_TYPE = "workflow_run";
 
 function getWorkflowRunTokenAudience(projectId: string): string {
@@ -121,7 +128,13 @@ export async function createWorkflowRunToken(options: WorkflowRunTokenClaims & {
   if (!Number.isFinite(options.expiresInMs) || options.expiresInMs < 1000) {
     throwErr("Workflow run token TTL must be a finite duration of at least one second", { expiresInMs: options.expiresInMs });
   }
+  if (options.expiresInMs > WORKFLOW_RUN_TOKEN_MAX_LIFETIME_MS) {
+    throwErr("Workflow run token TTL must not exceed the maximum lifetime", { expiresInMs: options.expiresInMs });
+  }
+  // Starts the transition away from the legacy algorithm (see `getAcceptedInternalTokenAlgorithms`)
+  await getAcceptedWorkflowRunTokenAlgorithms();
   const jwt = await signJWT({
+    algorithm: internalJwtSigningAlgorithm,
     issuer: WORKFLOW_RUN_TOKEN_ISSUER,
     audience: getWorkflowRunTokenAudience(options.projectId),
     expirationTime: `${Math.floor(options.expiresInMs / 1000)}s`,
@@ -197,7 +210,11 @@ export async function verifyWorkflowRunTokenClaims(token: string, options: {
 
   let payload: jose.JWTPayload;
   try {
-    payload = await verifyJWT({ allowedIssuers: [WORKFLOW_RUN_TOKEN_ISSUER], jwt });
+    payload = await verifyJWT({
+      allowedIssuers: [WORKFLOW_RUN_TOKEN_ISSUER],
+      jwt,
+      allowedAlgorithms: await getAcceptedWorkflowRunTokenAlgorithms(),
+    });
   } catch (error) {
     // Only JOSE-level failures are authentication failures (bad signature,
     // expired, disallowed issuer). Anything else — notably the assertion

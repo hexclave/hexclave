@@ -1,4 +1,5 @@
 import { Prisma } from "@/generated/prisma/client";
+import { getAcceptedInternalTokenAlgorithms, internalJwtSigningAlgorithm } from "@/lib/jwt-signing-algorithm-transitions";
 import { getTenancy, type Tenancy } from "@/lib/tenancies";
 import { globalPrismaClient, retryTransaction } from "@/prisma-client";
 import { lockTvProfileDisplayAssignment, resolveTvProfile } from "@/lib/tv-mode/profiles";
@@ -131,11 +132,20 @@ function generatePairingCode(): string {
   return generateSecureRandomString(40).toUpperCase().slice(0, 8);
 }
 
+const DISPLAY_ACCESS_TOKEN_LIFETIME_MS = 10 * 60 * 1000;
+
+async function getAcceptedDisplayAccessTokenAlgorithms() {
+  return await getAcceptedInternalTokenAlgorithms({ tokenType: "tv-display", maxTokenLifetimeMs: DISPLAY_ACCESS_TOKEN_LIFETIME_MS });
+}
+
 async function signDisplayAccessToken(display: DisplayRow, credentialId: string): Promise<string> {
+  // Starts the transition away from the legacy algorithm (see `getAcceptedInternalTokenAlgorithms`)
+  await getAcceptedDisplayAccessTokenAlgorithms();
   return await signJWT({
+    algorithm: internalJwtSigningAlgorithm,
     issuer: TV_DISPLAY_ISSUER,
     audience: TV_DISPLAY_AUDIENCE,
-    expirationTime: "10min",
+    expirationTime: `${DISPLAY_ACCESS_TOKEN_LIFETIME_MS / 1000}s`,
     payload: {
       displayId: display.id,
       credentialVersion: display.credentialVersion,
@@ -150,7 +160,11 @@ export async function decodeDisplayAccessToken(token: string): Promise<{
   credentialId: string,
 } | null> {
   try {
-    const payload = await verifyJWT({ allowedIssuers: [TV_DISPLAY_ISSUER], jwt: token });
+    const payload = await verifyJWT({
+      allowedIssuers: [TV_DISPLAY_ISSUER],
+      jwt: token,
+      allowedAlgorithms: await getAcceptedDisplayAccessTokenAlgorithms(),
+    });
     return await DisplayAccessTokenSchema.validate(payload, { strict: true });
   } catch {
     return null;

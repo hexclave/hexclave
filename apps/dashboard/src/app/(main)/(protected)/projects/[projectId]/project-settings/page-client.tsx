@@ -15,7 +15,7 @@ import { ActionDialog, Avatar, AvatarFallback, AvatarImage, SimpleTooltip, Switc
 import { useDashboardInternalUser } from "@/lib/dashboard-user";
 import { getPublicEnvVar } from "@/lib/env";
 import type { PushedConfigSource } from "@hexclave/next";
-import { defaultJwtSigningAlgorithm, isJwtSigningAlgorithm, isRsaJwtSigningAlgorithm, jwtSigningAlgorithmDescriptions, jwtSigningAlgorithms, type JwtSigningAlgorithm } from "@hexclave/shared/dist/utils/jwt-algorithms";
+import { isJwtSigningAlgorithm, jwtSigningAlgorithmDescriptions, jwtSigningAlgorithms, newProjectJwtSigningAlgorithm, type JwtSigningAlgorithm } from "@hexclave/shared/dist/utils/jwt-algorithms";
 import { type Team } from "@hexclave/next";
 import { captureError, throwErr } from "@hexclave/shared/dist/utils/errors";
 import { runAsynchronouslyWithAlert } from "@hexclave/shared/dist/utils/promises";
@@ -55,6 +55,20 @@ function TeamMemberItem({ member }: { member: any }) {
   );
 }
 
+function useCurrentTime(intervalMs: number) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const interval = setInterval(() => setNow(Date.now()), intervalMs);
+    return () => clearInterval(interval);
+  }, [intervalMs]);
+  return now;
+}
+
+function formatMinutesLeft(millis: number) {
+  const minutes = Math.ceil(millis / 60_000);
+  return minutes <= 1 ? "less than a minute left" : `${minutes} minutes left`;
+}
+
 export default function PageClient() {
   const hexclaveAdminApp = useAdminApp();
   const project = hexclaveAdminApp.useProject();
@@ -65,6 +79,8 @@ export default function PageClient() {
   const [pendingJwtSigningAlgorithm, setPendingJwtSigningAlgorithm] = useState<JwtSigningAlgorithm | null>(null);
   const [isSavingJwtSigningAlgorithm, setIsSavingJwtSigningAlgorithm] = useState(false);
   const [jwtSigningAlgorithmError, setJwtSigningAlgorithmError] = useState(false);
+  const jwtSigningAlgorithmStatus = hexclaveAdminApp.useJwtSigningAlgorithmStatus();
+  const now = useCurrentTime(15_000);
   const [isTransferring, setIsTransferring] = useState(false);
   const [configSource, setConfigSource] = useState<PushedConfigSource | null>(null);
   const [isLoadingSource, setIsLoadingSource] = useState(true);
@@ -197,11 +213,11 @@ export default function PageClient() {
       type: "dropdown",
       icon: <KeyIcon className="h-3.5 w-3.5" />,
       name: "Signing algorithm",
-      tooltip: "The algorithm used to sign access tokens. Changes take effect immediately for all sessions. Make sure that every service verifying your tokens supports the new algorithm before changing it.",
+      tooltip: "The algorithm used to sign new access tokens. Make sure that every service verifying your tokens supports the new algorithm before changing it.",
       value: projectConfig.project.jwtSigningAlgorithm,
       options: jwtSigningAlgorithms.map((algorithm) => ({
         value: algorithm,
-        label: `${algorithm}${algorithm === defaultJwtSigningAlgorithm ? " (default)" : ""} — ${jwtSigningAlgorithmDescriptions[algorithm]}`,
+        label: `${algorithm}${algorithm === newProjectJwtSigningAlgorithm ? " (recommended)" : ""} — ${jwtSigningAlgorithmDescriptions[algorithm]}`,
       })),
       onUpdate: async (value) => {
         if (!isJwtSigningAlgorithm(value)) {
@@ -537,17 +553,32 @@ export default function PageClient() {
                 New access tokens will be signed with {pendingJwtSigningAlgorithm} immediately, for every session of this project.
               </p>
               <p>
+                Access tokens signed with {projectConfig.project.jwtSigningAlgorithm} stay accepted until they have all expired (about as long as the access token lifetime, usually around 10 minutes). After that, they are rejected, and the {projectConfig.project.jwtSigningAlgorithm} keys are removed from the JWKS. Clients get new tokens automatically on their next refresh.
+              </p>
+              <p>
                 Make sure that every service verifying your tokens supports {pendingJwtSigningAlgorithm} first, and update integrations with a fixed algorithm (such as Convex).
               </p>
-              {isRsaJwtSigningAlgorithm(projectConfig.project.jwtSigningAlgorithm) && (
-                <p>
-                  Existing access tokens signed with {projectConfig.project.jwtSigningAlgorithm} will stop being accepted; clients get new ones on their next refresh.
-                </p>
-              )}
             </div>
           </ActionDialog>
+          <div className="space-y-1.5">
+            <p className="text-sm font-medium text-foreground">Currently accepted</p>
+            <ul className="space-y-1 text-sm">
+              {jwtSigningAlgorithmStatus.acceptedAlgorithms
+                .filter((accepted) => accepted.acceptedUntil === null || accepted.acceptedUntil.getTime() > now)
+                .map((accepted) => (
+                  <li key={accepted.algorithm} className="flex flex-wrap items-baseline gap-x-2">
+                    <span className="font-mono text-foreground">{accepted.algorithm}</span>
+                    <span className="text-muted-foreground">
+                      {accepted.acceptedUntil === null
+                        ? "signs new access tokens"
+                        : `previous algorithm, accepted until ${accepted.acceptedUntil.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} (${formatMinutesLeft(accepted.acceptedUntil.getTime() - now)})`}
+                    </span>
+                  </li>
+                ))}
+            </ul>
+          </div>
           <p className="text-sm text-muted-foreground">
-            Changes take effect immediately. Verifiers that select the algorithm from the JWKS endpoint pick up the new keys automatically, but integrations with a fixed algorithm in their configuration (such as Convex) must be updated as well. Tokens signed with an EC algorithm (ES*) stay valid until they expire. Switching away from an RSA algorithm (RS*) invalidates existing access tokens; clients get new ones on their next refresh. Some services only support certain algorithms; for example, Convex only supports ES256 and RS256. <StyledLink href="https://docs.hexclave.com/guides/apps/authentication/jwts#signing-algorithms">Learn more</StyledLink>
+            The JWKS endpoint publishes the keys of every accepted algorithm, so verifiers that select the algorithm from it pick up the new keys automatically. Integrations with a fixed algorithm in their configuration must be updated as well; for example, Convex only supports ES256 and RS256. <StyledLink href="https://docs.hexclave.com/guides/apps/authentication/jwts#signing-algorithms">Learn more</StyledLink>
           </p>
         </div>
       </DesignCard>

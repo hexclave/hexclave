@@ -1,3 +1,4 @@
+import { getProjectJwtSigningAlgorithm } from "@/lib/tokens";
 import { getEnvVariable } from "@hexclave/shared/dist/utils/env";
 import { HexclaveAssertionError, StatusError } from "@hexclave/shared/dist/utils/errors";
 import { signJWT } from "@hexclave/shared/dist/utils/jwt";
@@ -41,6 +42,9 @@ async function getAssertion(): Promise<string> {
   const apiUrl = getEnvVariable("NEXT_PUBLIC_STACK_API_URL").replace(/\/+$/, "");
   const projectId = internalToolProjectId();
   const token = await signJWT({
+    // The tool verifies the assertion against the project's public JWKS, which only contains the keys of the
+    // algorithms the project currently accepts
+    algorithm: await getProjectJwtSigningAlgorithm(projectId),
     issuer: `${apiUrl}/api/v1/projects/${projectId}`,
     audience: projectId,
     expirationTime: `${ASSERTION_TTL_MILLIS / 1000}s`,

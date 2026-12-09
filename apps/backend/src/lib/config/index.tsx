@@ -14,6 +14,7 @@ import * as yup from "yup";
 import { PrismaClientTransaction, RawQuery, globalPrismaClient, rawQuery, retryTransaction } from "../../prisma-client";
 import { DEVELOPMENT_ENVIRONMENT_ENV_CONFIG_BLOCKED_MESSAGE, getEnvironmentConfigWriteBlockReason, isDevelopmentEnvironmentProject } from "../development-environment";
 import { listPermissionDefinitionsFromConfig } from "../permissions";
+import { getAccessTokenAlgorithmTransitionMs, getProjectJwtKeyScope, recordJwtSigningAlgorithmSwitch } from "../jwt-signing-algorithm-transitions";
 import { FrozenIdentityMemo, getCanonicalMigratedConfigOverride } from "./rendering-cache";
 import type { CapturedChange, ConfigAgentInFlightStage, GithubRepoRef } from "./repo-agent";
 
@@ -277,6 +278,12 @@ export function getOrganizationConfigOverrideQuery(options: OrganizationOptions)
 export async function setProjectConfigOverride(options: {
   projectId: string,
   projectConfigOverride: ProjectConfigOverride,
+  /**
+   * Whether to keep accepting access tokens signed with the previous JWT signing algorithm for a while if the override
+   * changes it (see jwt-signing-algorithm-transitions.tsx). Only set this to false for new projects, which don't have
+   * any access tokens yet.
+   */
+  recordJwtSigningAlgorithmSwitch?: boolean,
 }): Promise<void> {
   const newConfig = migrateConfigOverride("project", options.projectConfigOverride);
 
@@ -293,6 +300,9 @@ export async function setProjectConfigOverride(options: {
   if (overrideErrors.status === "error") {
     captureError("setProjectConfigOverride", new HexclaveAssertionError(`Config override is invalid — at a place where it should have already been validated! ${overrideErrors.error}`, { projectId: options.projectId }));
   }
+  const recordSwitch = options.recordJwtSigningAlgorithmSwitch ?? true;
+  const getSigningAlgorithm = async () => (await rawQuery(globalPrismaClient, getRenderedProjectConfigQuery({ projectId: options.projectId }))).project.jwtSigningAlgorithm;
+  const oldSigningAlgorithm = recordSwitch ? await getSigningAlgorithm() : null;
   await globalPrismaClient.project.update({
     where: {
       id: options.projectId,
@@ -301,6 +311,15 @@ export async function setProjectConfigOverride(options: {
       projectConfigOverride: newConfig,
     },
   });
+  if (oldSigningAlgorithm !== null) {
+    const newSigningAlgorithm = await getSigningAlgorithm();
+    await recordJwtSigningAlgorithmSwitch(globalPrismaClient, {
+      keyScope: getProjectJwtKeyScope(options.projectId),
+      oldAlgorithm: oldSigningAlgorithm,
+      newAlgorithm: newSigningAlgorithm,
+      transitionMs: getAccessTokenAlgorithmTransitionMs(),
+    });
+  }
 }
 
 export async function setBranchConfigOverride(options: {
@@ -877,6 +896,8 @@ export function setOrganizationConfigOverride(options: {
 export async function overrideProjectConfigOverride(options: {
   projectId: string,
   projectConfigOverrideOverride: ProjectConfigOverrideOverride,
+  /** See `setProjectConfigOverride`. */
+  recordJwtSigningAlgorithmSwitch?: boolean,
 }): Promise<ProjectConfigOverride> {
   // TODO put this in a serializable transaction (or a single SQL query) to prevent race conditions
   const oldConfig = await rawQuery(globalPrismaClient, getProjectConfigOverrideQuery(options));
@@ -888,6 +909,7 @@ export async function overrideProjectConfigOverride(options: {
   await setProjectConfigOverride({
     projectId: options.projectId,
     projectConfigOverride: newConfigUnmigrated,
+    recordJwtSigningAlgorithmSwitch: options.recordJwtSigningAlgorithmSwitch,
   });
 
   return newConfigUnmigrated;
