@@ -1,10 +1,9 @@
 import { Prisma } from "@/generated/prisma/client";
 import { getClickhouseAdminClientForMetrics } from "@/lib/clickhouse";
-import { ensurePlatformAdmin } from "@/lib/platform-admin";
+import { ensureInternalProjectPlatformAdmin } from "@/lib/platform-admin";
 import { DEFAULT_BRANCH_ID } from "@/lib/tenancies";
 import { globalPrismaClient } from "@/prisma-client";
 import { createSmartRouteHandler } from "@/route-handlers/smart-route-handler";
-import { KnownErrors } from "@hexclave/shared";
 import { adaptSchema, clientOrHigherAuthTypeSchema, moneyAmountSchema, yupArray, yupNumber, yupObject, yupRecord, yupString } from "@hexclave/shared/dist/schema-fields";
 import { SUPPORTED_CURRENCIES, type MoneyAmount } from "@hexclave/shared/dist/utils/currency-constants";
 import { moneyAmountToStripeUnits } from "@hexclave/shared/dist/utils/currencies";
@@ -186,16 +185,7 @@ export const GET = createSmartRouteHandler({
     }).defined(),
   }),
   handler: async (req) => {
-    if (!req.auth.user) {
-      throw new KnownErrors.UserAuthenticationRequired();
-    }
-    if (req.auth.project.id !== INTERNAL_PROJECT_ID) {
-      throw new KnownErrors.ExpectedInternalProject();
-    }
-    // Being signed into the internal project is not enough — this returns data
-    // across ALL customer projects, so require membership of the internal project's
-    // owning team (the platform team).
-    await ensurePlatformAdmin(req.auth.user);
+    const user = await ensureInternalProjectPlatformAdmin(req.auth);
 
     const now = new Date();
     const todayUtc = new Date(now);
@@ -456,7 +446,7 @@ export const GET = createSmartRouteHandler({
       };
     } catch (cause) {
       throw new HexclaveAssertionError(`Failed to load platform analytics from ClickHouse: ${cause instanceof Error ? cause.message : String(cause)}`, {
-        cause, userId: req.auth.user.id,
+        cause, userId: user.id,
       });
     }
 
@@ -544,7 +534,7 @@ export const GET = createSmartRouteHandler({
       pg = { revenueDaily, revenueByProject, subscriptions, authMethods, email, paymentsRows, replayRows };
     } catch (cause) {
       throw new HexclaveAssertionError(`Failed to load platform analytics from Postgres: ${cause instanceof Error ? cause.message : String(cause)}`, {
-        cause, userId: req.auth.user.id,
+        cause, userId: user.id,
       });
     }
 

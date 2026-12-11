@@ -1,7 +1,6 @@
-import { ensurePlatformAdmin } from "@/lib/platform-admin";
+import { ensureInternalProjectPlatformAdmin } from "@/lib/platform-admin";
 import { globalPrismaClient } from "@/prisma-client";
 import { createSmartRouteHandler } from "@/route-handlers/smart-route-handler";
-import { KnownErrors } from "@hexclave/shared";
 import {
   adaptSchema,
   clientOrHigherAuthTypeSchema,
@@ -78,13 +77,7 @@ export const GET = createSmartRouteHandler({
     }).defined(),
   }),
   handler: async (req) => {
-    if (!req.auth.user) {
-      throw new KnownErrors.UserAuthenticationRequired();
-    }
-    if (req.auth.project.id !== INTERNAL_PROJECT_ID) {
-      throw new KnownErrors.ExpectedInternalProject();
-    }
-    await ensurePlatformAdmin(req.auth.user);
+    await ensureInternalProjectPlatformAdmin(req.auth);
 
     const minUsers = parseNonNegativeInt("min_users", req.query.min_users, 0);
     // Schemas carry .default("both"), so validate(undefined) resolves to "both".

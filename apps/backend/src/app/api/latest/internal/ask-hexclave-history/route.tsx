@@ -2,9 +2,8 @@ import {
   listAskHexclaveCalls,
   type AskHexclaveTransport,
 } from "@/lib/ai/ask-hexclave-history";
-import { ensurePlatformAdmin } from "@/lib/platform-admin";
+import { ensureInternalProjectPlatformAdmin } from "@/lib/platform-admin";
 import { createSmartRouteHandler } from "@/route-handlers/smart-route-handler";
-import { KnownErrors } from "@hexclave/shared";
 import {
   adaptSchema,
   clientOrHigherAuthTypeSchema,
@@ -17,7 +16,6 @@ import {
 import type { Json } from "@hexclave/shared/dist/utils/json";
 import { StatusError } from "@hexclave/shared/dist/utils/errors";
 
-const INTERNAL_PROJECT_ID = "internal";
 const DEFAULT_LIMIT = 100;
 const MAX_LIMIT = 200;
 const TransportSchema = yupString()
@@ -90,13 +88,7 @@ export const GET = createSmartRouteHandler({
     }).defined(),
   }),
   handler: async (req) => {
-    if (req.auth.user == null) {
-      throw new KnownErrors.UserAuthenticationRequired();
-    }
-    if (req.auth.project.id !== INTERNAL_PROJECT_ID) {
-      throw new KnownErrors.ExpectedInternalProject();
-    }
-    await ensurePlatformAdmin(req.auth.user);
+    await ensureInternalProjectPlatformAdmin(req.auth);
 
     const transport = parseTransport(await TransportSchema.validate(req.query.transport));
     const result = await listAskHexclaveCalls({

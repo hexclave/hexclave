@@ -2,15 +2,12 @@
 // engine is, in which of its two queues, and on whose account.
 //
 // AUTHORIZATION: this returns data about EVERY project, so being signed into
-// the internal project is not enough — ensurePlatformAdmin is what actually
-// gates it; the project check only keeps the route off other projects'
-// dashboards. See @/lib/platform-admin and the deployments-admin route, which
-// this mirrors.
+// the internal project is not enough — ensureInternalProjectPlatformAdmin is
+// what actually gates it. See @/lib/platform-admin.
 
-import { ensurePlatformAdmin } from "@/lib/platform-admin";
+import { ensureInternalProjectPlatformAdmin } from "@/lib/platform-admin";
 import { getWorkflowsPlatformStatus } from "@/lib/workflows/platform-status";
 import { createSmartRouteHandler } from "@/route-handlers/smart-route-handler";
-import { KnownErrors } from "@hexclave/shared";
 import {
   adaptSchema,
   clientOrHigherAuthTypeSchema,
@@ -20,8 +17,6 @@ import {
   yupObject,
   yupString,
 } from "@hexclave/shared/dist/schema-fields";
-
-const INTERNAL_PROJECT_ID = "internal";
 
 const millis = (date: Date | null): number | null => date == null ? null : date.getTime();
 
@@ -124,16 +119,7 @@ export const GET = createSmartRouteHandler({
     }).defined(),
   }),
   handler: async ({ auth }) => {
-    if (auth.project.id !== INTERNAL_PROJECT_ID) {
-      throw new KnownErrors.ExpectedInternalProject();
-    }
-    // Not redundant with the auth schema: client auth is satisfied by a
-    // publishable key alone, so without this a request with no user at all
-    // would reach ensurePlatformAdmin.
-    if (!auth.user) {
-      throw new KnownErrors.UserAuthenticationRequired();
-    }
-    await ensurePlatformAdmin(auth.user);
+    await ensureInternalProjectPlatformAdmin(auth);
 
     const status = await getWorkflowsPlatformStatus();
     const { events, runs } = status;

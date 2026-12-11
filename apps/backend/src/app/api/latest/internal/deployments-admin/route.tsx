@@ -7,16 +7,14 @@
 // AUTHORIZATION, the important part: this returns data about EVERY project, so
 // being signed into the internal project is not enough — the internal project's
 // publishable key is public, and on an instance with open dashboard sign-up
-// anyone can make themselves an internal-project account. ensurePlatformAdmin is
-// what actually gates it (membership of the team that owns the internal
-// project); the project check below only keeps the route off other projects'
-// dashboards. See @/lib/platform-admin.
+// anyone can make themselves an internal-project account.
+// ensureInternalProjectPlatformAdmin is what actually gates it (membership of
+// the team that owns the internal project). See @/lib/platform-admin.
 
 import { getDeploymentsPlatformConfig, updateDeploymentsPlatformConfig } from "@/lib/deployments/platform-config";
 import { getDeploymentsPlatformStats, listRecentDeploymentsAcrossProjects, DEPLOYMENT_LIST_LIMIT } from "@/lib/deployments/platform-stats";
-import { ensurePlatformAdmin } from "@/lib/platform-admin";
+import { ensureInternalProjectPlatformAdmin } from "@/lib/platform-admin";
 import { createSmartRouteHandler } from "@/route-handlers/smart-route-handler";
-import { KnownErrors } from "@hexclave/shared";
 import {
   adaptSchema,
   clientOrHigherAuthTypeSchema,
@@ -27,8 +25,6 @@ import {
   yupObject,
   yupString,
 } from "@hexclave/shared/dist/schema-fields";
-
-const INTERNAL_PROJECT_ID = "internal";
 
 const authSchema = yupObject({
   type: clientOrHigherAuthTypeSchema.defined(),
@@ -78,21 +74,6 @@ const overviewResponseSchema = yupObject({
   }).defined(),
 });
 
-/**
- * Both handlers' gate. The user check is not redundant with the auth schema:
- * client auth is satisfied by a publishable key alone, so without it a request
- * with no user at all would reach ensurePlatformAdmin.
- */
-async function ensureInternalPlatformAdmin(auth: { project: { id: string }, user?: unknown }): Promise<void> {
-  if (auth.project.id !== INTERNAL_PROJECT_ID) {
-    throw new KnownErrors.ExpectedInternalProject();
-  }
-  if (!auth.user) {
-    throw new KnownErrors.UserAuthenticationRequired();
-  }
-  await ensurePlatformAdmin(auth.user as Parameters<typeof ensurePlatformAdmin>[0]);
-}
-
 export const GET = createSmartRouteHandler({
   metadata: {
     summary: "Deployments platform overview",
@@ -106,7 +87,7 @@ export const GET = createSmartRouteHandler({
   }),
   response: overviewResponseSchema,
   handler: async ({ auth }) => {
-    await ensureInternalPlatformAdmin(auth);
+    await ensureInternalProjectPlatformAdmin(auth);
     const [config, stats, deployments] = await Promise.all([
       getDeploymentsPlatformConfig(),
       getDeploymentsPlatformStats(),
@@ -169,7 +150,7 @@ export const POST = createSmartRouteHandler({
     body: fuseboxSchema,
   }),
   handler: async ({ auth, body }) => {
-    await ensureInternalPlatformAdmin(auth);
+    await ensureInternalProjectPlatformAdmin(auth);
     const config = await updateDeploymentsPlatformConfig({
       deploymentsEnabled: body.deployments_enabled,
       freePlanParkingEnabled: body.free_plan_parking_enabled,
