@@ -90,6 +90,48 @@ export type CustomerInvoicesRequestOptions =
   | ({ userId: string } & CustomerInvoicesListOptions)
   | ({ teamId: string } & CustomerInvoicesListOptions);
 
+/**
+ * An invoice as seen by a project admin (eg. in the dashboard). Unlike
+ * `CustomerInvoice`, which is what an end user sees about their own invoices,
+ * this identifies the customer, subscription, and Stripe invoice it belongs to.
+ */
+export type AdminInvoice = {
+  id: string,
+  stripeInvoiceId: string,
+  customerType: "user" | "team" | "custom",
+  customerId: string,
+  subscriptionId: string,
+  productId: string | null,
+  productDisplayName: string | null,
+  /** True for the first invoice of a subscription, false for renewals. */
+  isSubscriptionCreationInvoice: boolean,
+  status: CustomerInvoiceStatus,
+  /** In the currency's smallest unit (eg. cents), as reported by Stripe. */
+  amountTotal: number | null,
+  /** In the currency's smallest unit (eg. cents). Null until the invoice has been paid. */
+  amountPaid: number | null,
+  /** Uppercase ISO 4217 code, or null for invoices recorded before the currency was tracked. */
+  currency: string | null,
+  /** Stripe's hosted invoice page, which also offers the PDF download. */
+  hostedInvoiceUrl: string | null,
+  createdAt: Date,
+  paidAt: Date | null,
+};
+
+export type AdminInvoicesListOptions = {
+  cursor?: string,
+  limit?: number,
+} & (
+  | { customerType?: undefined, customerId?: undefined }
+  // A customer id is only unique within its customer type, so the filter takes both.
+  | { customerType: "user" | "team" | "custom", customerId: string }
+);
+
+export type AdminInvoicesList = {
+  invoices: AdminInvoice[],
+  nextCursor: string | null,
+};
+
 export type CustomerDefaultPaymentMethod = {
   id: string,
   brand: string | null,

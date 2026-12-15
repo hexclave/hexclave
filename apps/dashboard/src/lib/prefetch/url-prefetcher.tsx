@@ -1,6 +1,7 @@
 "use client";
 
 import { useAdminApp } from "@/app/(main)/(protected)/projects/[projectId]/use-admin-app";
+import { INVOICE_TABLE_PAGE_SIZE } from "@/components/payments/invoice-table";
 import { useDashboardInternalUser } from "@/lib/dashboard-user";
 import { hexclaveAppInternalsSymbol } from "@hexclave/next";
 import { previewTemplateSource } from "@hexclave/shared/dist/helpers/emails";
@@ -223,6 +224,12 @@ const urlPrefetchers: Record<string, ((match: RegExpMatchArray, query: URLSearch
   "/projects/*/payments/transactions": [
     ([_, projectId]) => {
       useAdminApp(projectId).useTransactions({ limit: 10 });
+    },
+  ],
+  "/projects/*/payments/invoices": [
+    ([_, projectId]) => {
+      // Same cache key as the invoices table's first page, so the prefetch is reused.
+      useAdminApp(projectId).useProjectInvoices({ limit: INVOICE_TABLE_PAGE_SIZE });
     },
   ],
 };

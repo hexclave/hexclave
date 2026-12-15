@@ -17,6 +17,7 @@ import type { Transaction, TransactionEntry, TransactionType } from "@hexclave/s
 import { captureError } from "@hexclave/shared/dist/utils/errors";
 import { Suspense, useMemo, useState } from "react";
 import type { CustomerType } from "./customer-selector";
+import { InvoiceTable } from "./invoice-table";
 import { ItemQuantityChangeDialog } from "./item-quantity-change-dialog";
 
 // Re-export so existing consumers of this module keep working, while the
@@ -94,8 +95,8 @@ function formatTransactionTypeLabel(type: TransactionType | null): { label: stri
 /**
  * The customer payments view shared by the User detail page, the Team detail
  * page, and the Customers dashboard page. Renders metrics, an active
- * products/subscriptions table, transaction history, and item balances for a
- * single customer identified by (customerType, customerId).
+ * products/subscriptions table, transaction history, invoices, and item
+ * balances for a single customer identified by (customerType, customerId).
  */
 export function CustomerPaymentsSection({ customerType, customerId }: { customerType: CustomerType, customerId: string }) {
   return (
@@ -148,6 +149,16 @@ function CustomerPaymentsContent({ customerType, customerId }: { customerType: C
       <div className="flex flex-col gap-6">
         <ProductsTableSection customerType={customerType} customerId={customerId} transactions={transactions} />
         <TransactionsTableSection customerType={customerType} customerId={customerId} transactions={transactions} />
+        <section className="flex flex-col gap-3">
+          {/* Same heading style as UserPageTableSection. The invoices table pages
+              through the API on its own (rather than taking pre-fetched rows
+              like the sections above), so it isn't capped at
+              METRICS_TRANSACTION_CAP and doesn't hold up the rest of this view. */}
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            Invoices
+          </h2>
+          <InvoiceTable customer={{ type: customerType, id: customerId }} />
+        </section>
       </div>
 
       <ItemsCard customerType={customerType} customerId={customerId} itemIds={itemIds} />

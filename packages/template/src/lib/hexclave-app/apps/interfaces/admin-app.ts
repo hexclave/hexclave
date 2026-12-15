@@ -4,6 +4,7 @@ import { InternalSession } from "@hexclave/shared/dist/sessions";
 import type { MoneyAmount } from "@hexclave/shared/dist/utils/currency-constants";
 import { Result } from "@hexclave/shared/dist/utils/results";
 import { AsyncStoreProperty, EmailConfig } from "../../common";
+import type { AdminInvoicesList, AdminInvoicesListOptions } from "../../customers";
 import { AdminEmailOutbox, AdminSentEmail } from "../../email";
 import { InternalApiKey, InternalApiKeyCreateOptions, InternalApiKeyFirstView } from "../../internal-api-keys";
 import { AdminProjectPermission, AdminProjectPermissionDefinition, AdminProjectPermissionDefinitionCreateOptions, AdminProjectPermissionDefinitionUpdateOptions, AdminTeamPermission, AdminTeamPermissionDefinition, AdminTeamPermissionDefinitionCreateOptions, AdminTeamPermissionDefinitionUpdateOptions } from "../../permissions";
@@ -93,6 +94,10 @@ export type StackAdminApp<HasTokenStore extends boolean = boolean, ProjectId ext
     { transactions: Transaction[], nextCursor: string | null },
     true
   >
+  // Named `projectInvoices` rather than `invoices` because the client app's
+  // `invoices` store property is the end-user view of a single customer's
+  // invoices (`CustomerInvoicesList`), which the admin app also inherits.
+  & AsyncStoreProperty<"projectInvoices", [AdminInvoicesListOptions], AdminInvoicesList, true>
   & {
     createInternalApiKey(options: InternalApiKeyCreateOptions): Promise<InternalApiKeyFirstView>,
 

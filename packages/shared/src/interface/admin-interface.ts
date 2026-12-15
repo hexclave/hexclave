@@ -15,6 +15,7 @@ import { ProjectPermissionDefinitionsCrud } from "./crud/project-permissions";
 import { ProjectsCrud } from "./crud/projects";
 import { SvixTokenCrud } from "./crud/svix-token";
 import { TeamPermissionDefinitionsCrud } from "./crud/team-permissions";
+import type { AdminInvoicesListResponse } from "./crud/invoices";
 import type { Transaction, TransactionType } from "./crud/transactions";
 import type { PlanUsageResponse } from "./plan-usage";
 import { HexclaveServerInterface, ServerAuthApplicationOptions } from "./server-interface";
@@ -1348,6 +1349,26 @@ export class HexclaveAdminInterface extends HexclaveServerInterface {
     );
     const json = await response.json() as { transactions: Transaction[], next_cursor: string | null };
     return { transactions: json.transactions, nextCursor: json.next_cursor };
+  }
+
+  async listProjectInvoices(params: {
+    cursor?: string,
+    limit?: number,
+    customer?: { type: 'user' | 'team' | 'custom', id: string },
+  }): Promise<AdminInvoicesListResponse> {
+    const qs = new URLSearchParams();
+    if (params.cursor != null) qs.set('cursor', params.cursor);
+    if (params.limit != null) qs.set('limit', String(params.limit));
+    if (params.customer != null) {
+      qs.set('customer_type', params.customer.type);
+      qs.set('customer_id', params.customer.id);
+    }
+    const response = await this.sendAdminRequest(
+      `/internal/payments/invoices${qs.size ? `?${qs.toString()}` : ''}`,
+      { method: 'GET' },
+      null,
+    );
+    return await response.json();
   }
 
   async refundTransaction(options: {
