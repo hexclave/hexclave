@@ -18,8 +18,8 @@ This is a detailed reference for the `StackApp` object. For setup instructions, 
 
 ## Overview
 
-- [HexclaveClientApp](#stackclientapp) - Client-level permissions for frontend code
-- [HexclaveServerApp](#stackserverapp) - Server-level permissions with full access
+- [HexclaveClientApp](#hexclaveclientapp) - Client-level permissions for frontend code
+- [HexclaveServerApp](#hexclaveserverapp) - Server-level permissions with full access
 
 ---
 
@@ -57,7 +57,7 @@ Creates a new `HexclaveClientApp` instance.
 Because each app creates a new connection to Hexclave's backend, you should re-use existing instances wherever possible.
 
 <Info>
-This object is not usually constructed directly. More commonly, you would construct a [`HexclaveServerApp`](#stackserverapp) instead, pass it into your app setup (see the [setup guide](/guides/getting-started/setup)), and then use the `useHexclaveApp()` hook to obtain a `HexclaveClientApp`.
+This object is not usually constructed directly. More commonly, you would construct a [`HexclaveServerApp`](#hexclaveserverapp) instead, pass it into your app setup (see the [setup guide](/guides/getting-started/setup)), and then use the `useHexclaveApp()` hook to obtain a `HexclaveClientApp`.
 
 The [setup wizard](/guides/getting-started/setup) does these steps for you, so you don't need to worry about it unless you are manually setting up Hexclave.
 
@@ -710,7 +710,7 @@ Creates a new `HexclaveServerApp` instance.
 
 <MethodLayout>
   <MethodContent>
-    Functionally equivalent to [`getUser()`](#stackserverappgetuserid-options), but as a React hook.
+    Functionally equivalent to [`getUser()`](#hexclaveserverapp-getuser-id-options), but as a React hook.
 
     <Info>
     This should be used on the server-side only.
@@ -797,7 +797,7 @@ Creates a new `HexclaveServerApp` instance.
 
 <MethodLayout>
   <MethodContent>
-    Functionally equivalent to [`listUsers()`](#stackserverapplistusersoptions), but as a React hook.
+    Functionally equivalent to [`listUsers()`](#hexclaveserverapp-listusers-options), but as a React hook.
 
     <Info>This should be used on the server-side only.</Info>
 
@@ -981,7 +981,7 @@ Creates a new `HexclaveServerApp` instance.
 
 <MethodLayout>
   <MethodContent>
-    Functionally equivalent to [`getTeam(id)`](#stackserverappgetteamid), but as a React hook.
+    Functionally equivalent to [`getTeam(id)`](#hexclaveserverapp-getteam-id), but as a React hook.
 
     <Info>This should be used on the server-side only.</Info>
 
@@ -1063,7 +1063,7 @@ Creates a new `HexclaveServerApp` instance.
 
 <MethodLayout>
   <MethodContent>
-    Functionally equivalent to [`listTeams()`](#stackserverapplistteamsoptions), but as a React hook.
+    Functionally equivalent to [`listTeams()`](#hexclaveserverapp-listteams-options), but as a React hook.
 
     <Info>This should be used on the server-side only.</Info>
 

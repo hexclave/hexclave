@@ -44,10 +44,10 @@ API keys provide a way for users to authenticate with your backend services with
 
 API keys can be obtained through:
 
-- [`user.createApiKey()`](/sdk/types/user#currentusercreateapikeyoptions)
+- [`user.createApiKey()`](/sdk/types/user#currentusercreateapikey)
 - [`user.listApiKeys()`](/sdk/types/user#currentuserlistapikeys)
 - [`user.useApiKeys()`](/sdk/types/user#currentuseruseapikeys) (React hook)
-- [`team.createApiKey()`](/sdk/types/team#teamcreateapikeyoptions)
+- [`team.createApiKey()`](/sdk/types/team#teamcreateapikey)
 - [`team.listApiKeys()`](/sdk/types/team#teamlistapikeys)
 - [`team.useApiKeys()`](/sdk/types/team#teamuseapikeys) (React hook)
 
@@ -347,7 +347,7 @@ type TeamApiKeyFirstView = ApiKey<"team", true>;
 
 # Creation Options
 
-When creating an API key using [`user.createApiKey()`](/sdk/types/user#currentusercreateapikeyoptions) or [`team.createApiKey()`](/sdk/types/team#teamcreateapikeyoptions), you need to provide an options object.
+When creating an API key using [`user.createApiKey()`](/sdk/types/user#currentusercreateapikey) or [`team.createApiKey()`](/sdk/types/team#teamcreateapikey), you need to provide an options object.
 
 <ParamField body="description" type="string" required>
   A human-readable description of the API key's purpose.
