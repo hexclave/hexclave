@@ -35,6 +35,7 @@ it("is not allowed to add user to team on client", async ({ expect }) => {
 });
 
 it("creates a team and allows managing users on the server", async ({ expect }) => {
+  await Project.createAndSwitch({ config: { create_team_on_sign_up: true } });
   const { userId: userId1 } = await Auth.fastSignUp();
   const { userId: userId2 } = await Auth.fastSignUp();
   const { teamId } = await Team.createWithCurrentAsCreator();
@@ -544,6 +545,7 @@ it("should give team creator default permissions", async ({ expect }) => {
 });
 
 it("allows leaving team", async ({ expect }) => {
+  await Project.createAndSwitch();
   await Auth.fastSignUp();
   const { teamId } = await Team.createWithCurrentAsCreator();
 
@@ -560,6 +562,78 @@ it("allows leaving team", async ({ expect }) => {
       "headers": Headers { <some fields may have been hidden> },
     }
   `);
+});
+
+it("prevents removing the last dashboard team member through client and server requests", async ({ expect }) => {
+  const { userId } = await Auth.fastSignUp();
+  const { teamId } = await Team.createWithCurrentAsCreator();
+
+  for (const accessType of ["client", "server", "admin"] satisfies ("client" | "server" | "admin")[]) {
+    const response = await niceBackendFetch(`/api/v1/team-memberships/${teamId}/${userId}`, {
+      accessType,
+      method: "DELETE",
+    });
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchInlineSnapshot(`
+      {
+        "code": "CANNOT_REMOVE_LAST_DASHBOARD_TEAM_MEMBER",
+        "error": "The last member cannot leave a dashboard team. Add another admin before leaving.",
+      }
+    `);
+  }
+});
+
+it("protects the last dashboard team manager, including inherited permissions", async ({ expect }) => {
+  const { userId: memberId } = await Auth.fastSignUp();
+  const { userId: managerId } = await Auth.fastSignUp();
+  const { teamId } = await Team.createWithCurrentAsCreator();
+  await Team.addMember(teamId, memberId);
+  const grant = await niceBackendFetch(`/api/v1/team-permissions/${teamId}/${managerId}/team_admin`, {
+    accessType: "server", method: "POST", body: {},
+  });
+  expect(grant.status).toBe(201);
+
+  for (const accessType of ["client", "server", "admin"] satisfies ("client" | "server" | "admin")[]) {
+    const blocked = await niceBackendFetch(`/api/v1/team-memberships/${teamId}/${managerId}`, {
+      accessType, method: "DELETE",
+    });
+    expect(blocked.status).toBe(409);
+    expect(blocked.body).toMatchInlineSnapshot(`
+      {
+        "code": "CANNOT_REMOVE_LAST_DASHBOARD_TEAM_MANAGER",
+        "error": "The last member with permission to manage team members cannot be removed. Grant that permission to another member first.",
+      }
+    `);
+  }
+
+  const grantOther = await niceBackendFetch(`/api/v1/team-permissions/${teamId}/${memberId}/$remove_members`, {
+    accessType: "server", method: "POST", body: {},
+  });
+  expect(grantOther.status).toBe(201);
+  const removed = await niceBackendFetch(`/api/v1/team-memberships/${teamId}/me`, {
+    accessType: "client", method: "DELETE",
+  });
+  expect(removed.status).toBe(200);
+});
+
+it("does not allow concurrent removals to empty a dashboard team", async ({ expect }) => {
+  const { userId: firstId } = await Auth.fastSignUp();
+  const { userId: secondId } = await Auth.fastSignUp();
+  const { teamId } = await Team.createWithCurrentAsCreator();
+  await Team.addMember(teamId, firstId);
+  for (const userId of [firstId, secondId]) {
+    const grant = await niceBackendFetch(`/api/v1/team-permissions/${teamId}/${userId}/$remove_members`, {
+      accessType: "server", method: "POST", body: {},
+    });
+    expect(grant.status).toBe(201);
+  }
+  const responses = await Promise.all([firstId, secondId].map(userId => niceBackendFetch(`/api/v1/team-memberships/${teamId}/${userId}`, {
+    accessType: "server", method: "DELETE",
+  })));
+  expect(responses.map(response => response.status).sort((first, second) => first - second)).toMatchInlineSnapshot(`[200, 409]`);
+  const remaining = await niceBackendFetch(`/api/v1/users?team_id=${teamId}`, { accessType: "server" });
+  expect(remaining.status).toBe(200);
+  expect(remaining.body.items).toHaveLength(1);
 });
 
 it("removes user from team on the client", async ({ expect }) => {

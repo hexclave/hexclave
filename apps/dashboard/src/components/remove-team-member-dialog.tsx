@@ -1,0 +1,56 @@
+"use client";
+
+import { ActionDialog } from "@/components/ui/action-dialog";
+import { Team } from "@hexclave/next";
+import { KnownError } from "@hexclave/shared/dist/known-errors";
+import { captureError } from "@hexclave/shared/dist/utils/errors";
+
+export type RemovableTeamMember = Awaited<ReturnType<Team["listUsers"]>>[number];
+
+/**
+ * Confirmation dialog for removing someone from a dashboard team (the teams that
+ * own projects). Shared by the team dialog on the Projects page and the team
+ * page in account settings so both explain the consequences and report
+ * failures the same way.
+ *
+ * Callers are responsible for only offering this to users with
+ * `$remove_members`; the backend enforces it regardless, and on the internal
+ * project it also refuses to remove a team's last member or last member who can
+ * manage members (those come back as known errors with readable messages).
+ *
+ * Errors are reported through `onError` rather than shown in the dialog because
+ * the dialog closes once the OK handler settles, so the message has to live in
+ * the caller's (persistent) UI.
+ */
+export function RemoveTeamMemberDialog(props: {
+  team: Pick<Team, "displayName" | "removeUser">,
+  member: RemovableTeamMember,
+  onClose: () => void,
+  onRemoved: () => Promise<void>,
+  onError: (message: string) => void,
+}) {
+  const memberName = props.member.teamProfile.displayName ?? props.member.id;
+  return <ActionDialog
+    open
+    onOpenChange={open => { if (!open) props.onClose(); }}
+    title="Remove team member?"
+    description={`Remove ${memberName} from ${props.team.displayName}? They will lose this team's access to all projects it owns. This does not delete their account or the projects.`}
+    danger
+    cancelButton
+    okButton={{
+      label: "Remove member",
+      onClick: async () => {
+        try {
+          await props.team.removeUser(props.member.id);
+        } catch (cause) {
+          captureError("dashboard-team-member-removal", cause);
+          // Known errors (eg. "last member") carry messages meant for users; anything
+          // else may contain internal details, so only a generic message is shown.
+          props.onError(KnownError.isKnownError(cause) ? cause.humanReadableMessage : "The member could not be removed. Please try again.");
+          return;
+        }
+        await props.onRemoved();
+      },
+    }}
+  />;
+}

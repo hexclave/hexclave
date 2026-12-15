@@ -1124,6 +1124,20 @@ const TeamMembershipNotFound = createKnownErrorConstructor(
   (json: any) => [json.team_id, json.user_id] as const,
 );
 
+const CannotRemoveLastDashboardTeamMember = createKnownErrorConstructor(
+  KnownError,
+  "CANNOT_REMOVE_LAST_DASHBOARD_TEAM_MEMBER",
+  (): [number, string] => [409, "The last member cannot leave a dashboard team. Add another admin before leaving."],
+  (): [] => [],
+);
+
+const CannotRemoveLastDashboardTeamManager = createKnownErrorConstructor(
+  KnownError,
+  "CANNOT_REMOVE_LAST_DASHBOARD_TEAM_MANAGER",
+  (): [number, string] => [409, "The last member with permission to manage team members cannot be removed. Grant that permission to another member first."],
+  (): [] => [],
+);
+
 const TeamInvitationRestrictedUserNotAllowed = createKnownErrorConstructor(
   KnownError,
   "TEAM_INVITATION_RESTRICTED_USER_NOT_ALLOWED",
@@ -2045,6 +2059,8 @@ export const KnownErrors = {
   ContainedPermissionNotFound,
   TeamNotFound,
   TeamMembershipNotFound,
+  CannotRemoveLastDashboardTeamMember,
+  CannotRemoveLastDashboardTeamManager,
   TeamInvitationRestrictedUserNotAllowed,
   TeamInvitationEmailMismatch,
   EmailTemplateAlreadyExists,

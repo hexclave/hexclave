@@ -1,0 +1,90 @@
+// @vitest-environment jsdom
+
+import { fireEvent, render, screen, waitFor, cleanup } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ActionDialogProps } from "@/components/ui/action-dialog";
+import type { DesignListItemRowProps } from "@/components/design-components/list";
+import { runAsynchronously } from "@hexclave/shared/dist/utils/promises";
+
+vi.mock("@/components/design-components", () => ({
+  DesignAlert: (props: { title: string, description: string }) => <div role="alert">{props.title}: {props.description}</div>,
+  DesignListItemRow: (props: DesignListItemRowProps) => <div>
+    {props.title} {props.subtitle}
+    {props.buttons?.map(button => typeof button.onClick === "function" && <button key={button.id} onClick={() => runAsynchronously(async () => {
+      if (typeof button.onClick === "function") await button.onClick();
+    })}>{button.label}</button>)}
+  </div>,
+}));
+
+vi.mock("@/components/ui/action-dialog", () => ({
+  ActionDialog: (props: ActionDialogProps) => <div role="dialog">
+    {props.description}
+    <button onClick={() => runAsynchronously(async () => {
+      if (typeof props.okButton === "object") await props.okButton.onClick?.();
+      props.onOpenChange?.(false);
+    })}>Remove member</button>
+    <button onClick={() => props.onOpenChange?.(false)}>Cancel</button>
+  </div>,
+}));
+
+vi.mock("@hexclave/shared/dist/utils/errors", async importOriginal => ({
+  ...await importOriginal<typeof import("@hexclave/shared/dist/utils/errors")>(),
+  captureError: vi.fn(),
+}));
+
+import { TeamMemberManagement } from "./team-member-management";
+
+afterEach(cleanup);
+
+const members = [
+  { id: "current", teamProfile: { displayName: "Current admin", profileImageUrl: null } },
+  { id: "other", teamProfile: { displayName: "Other admin", profileImageUrl: null } },
+];
+
+function setup(canRemoveMembers = true) {
+  const removeUser = vi.fn(async (_userId: string) => {});
+  const onRemoved = vi.fn(async () => {});
+  render(<TeamMemberManagement
+    team={{ displayName: "Example team", removeUser }}
+    members={members}
+    currentUserId="current"
+    canRemoveMembers={canRemoveMembers}
+    onRemoved={onRemoved}
+  />);
+  return { removeUser, onRemoved };
+}
+
+describe("dashboard team member management", () => {
+  it("lists members but hides removal without permission", () => {
+    setup(false);
+    expect(screen.getByText(/Current admin/)).toBeTruthy();
+    expect(screen.getByText(/Other admin/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
+  });
+
+  it("does not offer self-removal and requires confirmation before removing someone else", async () => {
+    const { removeUser, onRemoved } = setup();
+    expect(screen.getAllByRole("button", { name: "Remove" })).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    expect(screen.getByRole("dialog").textContent).toContain("all projects it owns");
+    expect(removeUser).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(removeUser).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove member" }));
+    await waitFor(() => expect(onRemoved).toHaveBeenCalledOnce());
+    expect(removeUser).toHaveBeenCalledTimes(1);
+    expect(removeUser).toHaveBeenCalledWith("other");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("shows a persistent error without exposing unexpected server errors", async () => {
+    const { removeUser, onRemoved } = setup();
+    removeUser.mockRejectedValueOnce(new Error("Upstream internal details"));
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove member" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("Please try again");
+    expect(screen.queryByText(/Upstream internal details/)).toBeNull();
+    expect(onRemoved).not.toHaveBeenCalled();
+  });
+});

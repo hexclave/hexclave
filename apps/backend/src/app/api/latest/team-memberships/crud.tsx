@@ -1,5 +1,5 @@
 import { recordExternalDbSyncDeletion, recordExternalDbSyncTeamPermissionDeletionsForTeamMember, withExternalDbSyncUpdate } from "@/lib/external-db-sync";
-import { grantDefaultTeamPermissions } from "@/lib/permissions";
+import { grantDefaultTeamPermissions, listPermissions } from "@/lib/permissions";
 import { ensureTeamExists, ensureTeamMembershipDoesNotExist, ensureTeamMembershipExists, ensureUserExists, ensureUserTeamPermissionExists } from "@/lib/request-checks";
 import { Tenancy } from "@/lib/tenancies";
 import { PrismaTransaction } from "@/lib/types";
@@ -149,6 +149,25 @@ export const teamMembershipsCrudHandlers = createLazyProxy(() => createCrudHandl
         userId: params.user_id,
       });
 
+      if (auth.project.id === "internal") {
+        const memberCount = await tx.teamMember.count({
+          where: { tenancyId: auth.tenancy.id, teamId: params.team_id },
+        });
+        if (memberCount === 1) {
+          throw new KnownErrors.CannotRemoveLastDashboardTeamMember();
+        }
+        const managers = await listPermissions(tx, {
+          tenancy: auth.tenancy,
+          scope: "team",
+          teamId: params.team_id,
+          permissionId: "$remove_members",
+          recursive: true,
+        });
+        if (managers.some(manager => manager.user_id === params.user_id) && !managers.some(manager => manager.user_id !== params.user_id)) {
+          throw new KnownErrors.CannotRemoveLastDashboardTeamManager();
+        }
+      }
+
       await recordExternalDbSyncTeamPermissionDeletionsForTeamMember(tx, {
         tenancyId: auth.tenancy.id,
         projectUserId: params.user_id,
@@ -173,7 +192,7 @@ export const teamMembershipsCrudHandlers = createLazyProxy(() => createCrudHandl
       });
 
       await enqueueWorkflowEvent(tx, { tenancy: auth.tenancy, type: "team_membership.deleted", payload: { team_id: params.team_id, user_id: params.user_id } });
-    });
+    }, { level: auth.project.id === "internal" ? "serializable" : "default" });
 
     runAsynchronouslyAndWaitUntil(sendTeamMembershipDeletedWebhook({
       projectId: auth.project.id,
