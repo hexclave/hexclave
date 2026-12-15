@@ -15,6 +15,8 @@ Follow these steps when you're ready to push your application to production:
 <Steps>
   <Step title="Add Your Domain">
     Navigate to the `Domain & Handlers` tab in the Hexclave dashboard. If you haven't configured your handler, you can leave it as the default. (Learn more about handlers [here](/sdk/objects/hexclave-app)).
+
+    To trust many subdomains at once, use a wildcard: `*.example.com` matches any single subdomain (such as `app.example.com`), and `**.example.com` matches subdomains at any depth (such as `api.v2.example.com`).
   </Step>
   <Step title="Disable Localhost Callbacks">
     For enhanced security, disable the `Allow all localhost callbacks for development` option.
