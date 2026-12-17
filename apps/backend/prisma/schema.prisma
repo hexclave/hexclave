@@ -981,6 +981,8 @@ model OAuthToken {
   refreshToken String
   scopes       String[]
   isValid      Boolean  @default(true)
+
+  @@index([tenancyId, oauthAccountId])
 }
 
 model OAuthAccessToken {
@@ -998,6 +1000,8 @@ model OAuthAccessToken {
   scopes      String[]
   expiresAt   DateTime?
   isValid     Boolean  @default(true)
+
+  @@index([tenancyId, oauthAccountId])
 }
 
 model OAuthOuterInfo {
@@ -2812,7 +2816,9 @@ model WorkflowEvent {
   // migration (not expressible in Prisma schema):
   //   "WorkflowEvent_pending_idx"       ("tenancyId", "type", "scheduledAt") WHERE "processedAt" IS NULL
   //   "WorkflowEvent_pending_claim_idx" ("claimedUntil", "tenancyId")        WHERE "processedAt" IS NULL AND "claimedUntil" IS NOT NULL
-  // Retention pruning + per-tenancy event views.
+  // Retention pruning (cross-tenancy, processed rows only) uses another custom partial index:
+  //   "WorkflowEvent_processed_createdAt_idx" ("createdAt") WHERE "processedAt" IS NOT NULL
+  // Per-tenancy event views.
   @@index([tenancyId, createdAt], map: "WorkflowEvent_tenancy_created_idx")
 }
 
