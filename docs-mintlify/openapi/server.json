@@ -882,6 +882,16 @@
               "type": "string"
             },
             "required": false
+          },
+          {
+            "name": "member_team_id",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "description": "List personal keys for this membership instead of unrestricted user keys."
+            },
+            "description": "List personal keys for this membership instead of unrestricted user keys.",
+            "required": false
           }
         ],
         "tags": [
@@ -940,6 +950,10 @@
                             "type": "string",
                             "example": "3241a285-8329-4d69-8f3d-316e08cf140c",
                             "description": "The ID of the user, or the special value `me` for the currently authenticated user"
+                          },
+                          "member_team_id": {
+                            "type": "string",
+                            "description": "Bind the personal key to this team membership. Removing the membership invalidates the key."
                           }
                         },
                         "required": [
@@ -1007,6 +1021,10 @@
                     "type": "string",
                     "example": "3241a285-8329-4d69-8f3d-316e08cf140c",
                     "description": "The ID of the user, or the special value `me` for the currently authenticated user"
+                  },
+                  "member_team_id": {
+                    "type": "string",
+                    "description": "Bind the personal key to this team membership. Removing the membership invalidates the key."
                   }
                 },
                 "required": [
@@ -1063,6 +1081,10 @@
                       "type": "string",
                       "example": "3241a285-8329-4d69-8f3d-316e08cf140c",
                       "description": "The ID of the user, or the special value `me` for the currently authenticated user"
+                    },
+                    "member_team_id": {
+                      "type": "string",
+                      "description": "Bind the personal key to this team membership. Removing the membership invalidates the key."
                     }
                   },
                   "required": [
@@ -1095,6 +1117,10 @@
                 "properties": {
                   "api_key": {
                     "type": "string"
+                  },
+                  "member_team_id": {
+                    "type": "string",
+                    "description": "Expected team for a membership key. Omit to accept only unrestricted user keys."
                   }
                 },
                 "required": [
@@ -1156,6 +1182,10 @@
                       "type": "string",
                       "example": "3241a285-8329-4d69-8f3d-316e08cf140c",
                       "description": "The ID of the user, or the special value `me` for the currently authenticated user"
+                    },
+                    "member_team_id": {
+                      "type": "string",
+                      "description": "Bind the personal key to this team membership. Removing the membership invalidates the key."
                     }
                   },
                   "required": [
@@ -1239,6 +1269,10 @@
                       "type": "string",
                       "example": "3241a285-8329-4d69-8f3d-316e08cf140c",
                       "description": "The ID of the user, or the special value `me` for the currently authenticated user"
+                    },
+                    "member_team_id": {
+                      "type": "string",
+                      "description": "Bind the personal key to this team membership. Removing the membership invalidates the key."
                     }
                   },
                   "required": [
@@ -1339,6 +1373,10 @@
                       "type": "string",
                       "example": "3241a285-8329-4d69-8f3d-316e08cf140c",
                       "description": "The ID of the user, or the special value `me` for the currently authenticated user"
+                    },
+                    "member_team_id": {
+                      "type": "string",
+                      "description": "Bind the personal key to this team membership. Removing the membership invalidates the key."
                     }
                   },
                   "required": [
@@ -9183,6 +9221,58 @@
         }
       }
     },
+    "/teams/sso-provider": {
+      "get": {
+        "summary": "Look up a team sign-in provider by ID",
+        "description": "Returns the display name of a configured team sign-in provider, or null if unavailable.",
+        "parameters": [
+          {
+            "name": "provider_id",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "tags": [
+          "Teams"
+        ],
+        "x-full-url": "https://api.hexclave.com/api/v1/teams/sso-provider",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "provider": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "display_name"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/teams/{team_id}": {
       "get": {
         "summary": "Get a team",
@@ -9475,6 +9565,445 @@
                     "id",
                     "display_name"
                   ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/teams/{team_id}/identity": {
+      "get": {
+        "summary": "Read team authentication and provisioning settings",
+        "description": "Returns the assigned sign-in provider and enrollment policy, without the SCIM credential.",
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "tags": [
+          "Teams"
+        ],
+        "x-full-url": "https://api.hexclave.com/api/v1/teams/{team_id}/identity",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "provider_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "enum": [
+                        null
+                      ]
+                    },
+                    "require_sso": {
+                      "type": "boolean"
+                    },
+                    "auto_join": {
+                      "type": "boolean"
+                    },
+                    "default_permission_ids": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "provider_changed": {
+                      "type": "boolean"
+                    },
+                    "available_permission_ids": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "available_providers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "display_name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "display_name"
+                        ]
+                      }
+                    },
+                    "scim_enabled": {
+                      "type": "boolean"
+                    },
+                    "scim_base_url": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "require_sso",
+                    "auto_join",
+                    "default_permission_ids",
+                    "provider_changed",
+                    "available_permission_ids",
+                    "available_providers",
+                    "scim_enabled",
+                    "scim_base_url"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Configure team authentication and provisioning",
+        "description": "Updates team enrollment defaults and access policy. Only project administrators and server callers can assign an OIDC provider.",
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "provider_id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "enum": [
+                      null
+                    ]
+                  },
+                  "require_sso": {
+                    "type": "boolean"
+                  },
+                  "auto_join": {
+                    "type": "boolean"
+                  },
+                  "default_permission_ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "confirm_provider_change": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "require_sso",
+                  "auto_join",
+                  "default_permission_ids"
+                ],
+                "example": {}
+              }
+            }
+          }
+        },
+        "tags": [
+          "Teams"
+        ],
+        "x-full-url": "https://api.hexclave.com/api/v1/teams/{team_id}/identity",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "provider_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "enum": [
+                        null
+                      ]
+                    },
+                    "require_sso": {
+                      "type": "boolean"
+                    },
+                    "auto_join": {
+                      "type": "boolean"
+                    },
+                    "default_permission_ids": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "provider_changed": {
+                      "type": "boolean"
+                    },
+                    "available_permission_ids": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "available_providers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "display_name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "display_name"
+                        ]
+                      }
+                    },
+                    "scim_enabled": {
+                      "type": "boolean"
+                    },
+                    "scim_base_url": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "require_sso",
+                    "auto_join",
+                    "default_permission_ids",
+                    "provider_changed",
+                    "available_permission_ids",
+                    "available_providers",
+                    "scim_enabled",
+                    "scim_base_url"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/teams/{team_id}/identity/access": {
+      "get": {
+        "summary": "Check team access for the current session",
+        "description": "Checks current membership, managed directory status and the session used to sign in.",
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "tags": [
+          "Teams"
+        ],
+        "x-full-url": "https://api.hexclave.com/api/v1/teams/{team_id}/identity/access",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "allowed": {
+                      "type": "boolean"
+                    },
+                    "require_sso": {
+                      "type": "boolean"
+                    },
+                    "provider_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "enum": [
+                        null
+                      ]
+                    },
+                    "sso_verified": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "allowed",
+                    "require_sso",
+                    "sso_verified"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/teams/{team_id}/identity/member-access": {
+      "post": {
+        "summary": "Check a team membership for an external credential",
+        "description": "Checks membership and directory status, not session SSO or permissions.",
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "user_id": {
+                    "type": "string",
+                    "example": "3241a285-8329-4d69-8f3d-316e08cf140c",
+                    "description": "The unique identifier of the user"
+                  },
+                  "membership_version": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "user_id"
+                ],
+                "example": {
+                  "user_id": "3241a285-8329-4d69-8f3d-316e08cf140c"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Teams"
+        ],
+        "x-full-url": "https://api.hexclave.com/api/v1/teams/{team_id}/identity/member-access",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "allowed": {
+                      "type": "boolean"
+                    },
+                    "membership_version": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "enum": [
+                        null
+                      ]
+                    }
+                  },
+                  "required": [
+                    "allowed"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/teams/{team_id}/identity/scim-token": {
+      "post": {
+        "summary": "Enable SCIM or rotate the team directory token",
+        "description": "Project administrators, servers and authorized team managers with both $update_team and $remove_members can issue a token. Returns the new bearer token once. Rotation immediately invalidates the previous token.",
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "tags": [
+          "Teams"
+        ],
+        "x-full-url": "https://api.hexclave.com/api/v1/teams/{team_id}/identity/scim-token",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "token": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "token"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Disconnect the directory and revoke its token",
+        "description": "Deletes the directory bindings and retains current team memberships.",
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "tags": [
+          "Teams"
+        ],
+        "x-full-url": "https://api.hexclave.com/api/v1/teams/{team_id}/identity/scim-token",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {}
                 }
               }
             }
