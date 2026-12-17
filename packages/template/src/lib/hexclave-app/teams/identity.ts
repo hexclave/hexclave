@@ -16,12 +16,15 @@ type TeamIdentityPolicy = {
   defaultPermissionIds: string[],
 };
 
-export type TeamIdentityUpdateOptions = TeamIdentityPolicy & (
+type VersionCheck = { expectedVersion: string };
+
+export type TeamIdentityUpdateOptions = TeamIdentityPolicy & VersionCheck & (
   | { confirmProviderChange?: false, expectedProviderFingerprint?: never }
   | { confirmProviderChange: true, expectedProviderFingerprint: string }
 );
 
 export type TeamIdentity = TeamIdentityPolicy & {
+  version: string,
   providerChanged: boolean,
   providerReview: { issuerUrl: string, clientId: string, fingerprint: string } | null,
   scimEnabled: boolean,
@@ -42,8 +45,8 @@ type AccessOptions = { tokenStore?: TokenStoreInit<true> };
 export type TeamIdentityMethods = {
   getIdentity(): Promise<TeamIdentity>,
   updateIdentity(options: TeamIdentityUpdateOptions): Promise<TeamIdentity>,
-  rotateScimToken(): Promise<{ token: string }>,
-  disableScim(): Promise<void>,
+  rotateScimToken(options: VersionCheck): Promise<{ token: string, version: string }>,
+  disableScim(options: VersionCheck): Promise<{ version: string }>,
   getIdentityAccess(options?: AccessOptions): Promise<TeamIdentityAccess>,
   /** Browser only. Starts an interactive redirect to the assigned provider. */
   signInWithSso(options?: { returnTo?: string }): Promise<void>,
@@ -55,6 +58,7 @@ const providerSchema = yupObject({
 }).defined();
 
 const identitySchema = yupObject({
+  version: yupString().defined().nonEmpty(),
   provider_id: yupString().nullable().defined(),
   provider_changed: yupBoolean().defined(),
   provider_review: yupObject({
@@ -90,6 +94,7 @@ export async function readTeamSsoProvider(response: Response): Promise<TeamSsoPr
 async function readIdentity(response: Response): Promise<TeamIdentity> {
   const data = identitySchema.validateSync(await response.json(), { strict: true });
   return {
+    version: data.version,
     providerId: data.provider_id,
     providerChanged: data.provider_changed,
     providerReview: data.provider_review == null ? null : {
@@ -107,13 +112,20 @@ async function readIdentity(response: Response): Promise<TeamIdentity> {
   };
 }
 
+function readScimVersion(body: unknown): string {
+  if (typeof body !== "object" || body === null || !("version" in body) || typeof body.version !== "string" || !body.version) {
+    throw new Error("The server did not return an identity version.");
+  }
+  return body.version;
+}
+
 export function createTeamIdentityMethods(
   teamId: string,
   request: (path: string, init: RequestInit, access?: AccessOptions) => Promise<Response>,
   app: Pick<HexclaveClientApp, "getTeamSsoProvider" | "signInWithOAuth">,
 ): TeamIdentityMethods {
   const path = urlString`/teams/${teamId}/identity`;
-  const tokenPath = `${path}/scim-token`;
+  const tokenPath = ({ expectedVersion }: VersionCheck) => `${path}/scim-token?expected_version=${encodeURIComponent(expectedVersion)}`;
 
   async function getIdentityAccess(options: AccessOptions = {}): Promise<TeamIdentityAccess> {
     const response = await request(`${path}/access`, { method: "GET" }, options);
@@ -130,6 +142,7 @@ export function createTeamIdentityMethods(
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          expected_version: options.expectedVersion,
           provider_id: options.providerId,
           confirm_provider_change: options.confirmProviderChange,
           expected_provider_fingerprint: options.expectedProviderFingerprint,
@@ -139,16 +152,17 @@ export function createTeamIdentityMethods(
         }),
       }));
     },
-    async rotateScimToken() {
-      const response = await request(tokenPath, { method: "POST" });
+    async rotateScimToken(options) {
+      const response = await request(tokenPath(options), { method: "POST" });
       const body: unknown = await response.json();
       if (typeof body !== "object" || body === null || !("token" in body) || typeof body.token !== "string" || !body.token) {
         throw new Error("The server did not return a SCIM token.");
       }
-      return { token: body.token };
+      return { token: body.token, version: readScimVersion(body) };
     },
-    async disableScim() {
-      await request(tokenPath, { method: "DELETE" });
+    async disableScim(options) {
+      const response = await request(tokenPath(options), { method: "DELETE" });
+      return { version: readScimVersion(await response.json()) };
     },
     getIdentityAccess,
     async signInWithSso(options) {

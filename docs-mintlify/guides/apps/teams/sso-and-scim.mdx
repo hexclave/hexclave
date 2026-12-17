@@ -18,6 +18,8 @@ If the assigned provider is disabled or its issuer or client ID changes, Hexclav
 
 A project administrator or server assigns the provider. Once assigned, members with both `$update_team` and `$remove_members` can manage enrollment, SSO and provisioning from **Account settings → Teams → Authentication & provisioning**. They can only select permissions they hold. A team manager must verify their own session before requiring SSO. Project administrators can recover access from the dashboard.
 
+When configuring a team through the API, read `GET /teams/{team_id}/identity` first. For the first assignment, select an `id` from `available_providers`. To keep the existing provider, use `provider_id`. Pass the returned `version` as `expected_version` in the identity PUT body or as a query parameter for SCIM token creation, rotation and disconnection. After a `409`, reload and review the changes before resubmitting. A blind retry could undo another administrator’s SSO requirement or disconnect a replacement directory.
+
 ### Enroll at sign-in
 
 Turn on **Auto-join** to add anyone who successfully signs in through the assigned provider. Share the **Employee sign-in link** from team settings, or add `?sso_provider=work` to your prebuilt sign-in URL, replacing `work` with your provider ID. Employees confirm the sign-in before leaving your app. In a custom UI, look up the provider with `app.getTeamSsoProvider(providerId)` and call `app.signInWithOAuth(providerId)` on click. Existing members can use `team.signInWithSso()` in the browser.
@@ -80,6 +82,8 @@ if (!access.allowed) return new Response("Forbidden", { status: 403 });
 Deny access on errors or timeouts. This check does not authenticate an interactive session. Removing and re-adding the same user changes the version, so an old key fails even if a webhook is delayed.
 
 Verify the signature and timestamp of `team_membership.deleted` webhooks and process each event idempotently. For the event's `data.team_id` and `data.user_id`, call `checkMemberAccess` with each key’s stored `membershipVersion`. Permanently revoke that key only if `revoked` is `true` (membership removed, replaced, or credentials reset). If `allowed` and `revoked` are both `false`, deny access but keep the key and retry later: the account or provider may be temporarily unavailable. Retry transient failures. A delayed event must not revoke keys issued for a new membership. Keep the live check even when webhooks are enabled.
+
+Webhook delivery is best effort. A removal can commit before the notification is sent, and repeating the SCIM request may not produce another event. Periodically reconcile stored keys with `checkMemberAccess`, including unused keys, and permanently revoke those marked `revoked`. This catches missed notifications without relying on the next API request.
 
 ## Verify and maintain the connection
 

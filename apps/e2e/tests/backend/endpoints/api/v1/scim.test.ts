@@ -1,6 +1,7 @@
 import { STACK_BACKEND_BASE_URL, it } from "../../../../helpers";
 import { Project, Team, User, niceBackendFetch } from "../../../backend-helpers";
 import { withInternalDatabase } from "./external-db-sync-utils";
+import { getIdentityVersion } from "./team-identity-utils";
 
 const userSchema = "urn:ietf:params:scim:schemas:core:2.0:User";
 const patchSchema = "urn:ietf:params:scim:api:messages:2.0:PatchOp";
@@ -18,17 +19,18 @@ async function createDirectory(providerId: string, existingMember?: string) {
   const settingsPath = `/api/v1/teams/${encodeURIComponent(teamId)}/identity`;
   const settings = await niceBackendFetch(settingsPath, {
     accessType: "server", method: "PUT",
-    body: { provider_id: providerId, require_sso: true, auto_join: false, default_permission_ids: [] },
+    body: { expected_version: await getIdentityVersion(settingsPath), provider_id: providerId, require_sso: true, auto_join: false, default_permission_ids: [] },
   });
   if (settings.status !== 200) throw new Error(`Failed to set up directory: ${settings.status}`);
   const baseUrl = new URL(settings.body.scim_base_url);
-  const tokenPath = `${settingsPath}/scim-token`;
-  async function rotate() {
-    const result = await niceBackendFetch(tokenPath, { accessType: "server", method: "POST" });
-    if (typeof result.body.token !== "string") throw new Error(`Failed to issue directory token: ${result.status}`);
-    return result.body.token;
+  const tokenPath = (version: string) => `${settingsPath}/scim-token?expected_version=${encodeURIComponent(version)}`;
+  const disconnect = (version: string) => niceBackendFetch(tokenPath(version), { accessType: "server", method: "DELETE" });
+  async function rotate(version: string) {
+    const result = await niceBackendFetch(tokenPath(version), { accessType: "server", method: "POST" });
+    if (typeof result.body.token !== "string" || typeof result.body.version !== "string") throw new Error(`Failed to issue directory token: ${result.status}`);
+    return { token: result.body.token, version: result.body.version };
   }
-  const token = await rotate();
+  const { token, version } = await rotate(settings.body.version);
   async function send(path: string, method = "GET", data?: unknown, bearer: string | null = token) {
     const url = new URL(`${baseUrl.pathname}/${path}`, STACK_BACKEND_BASE_URL);
     const response = await fetch(url, {
@@ -43,7 +45,7 @@ async function createDirectory(providerId: string, existingMember?: string) {
     const body = response.status === 204 ? await response.text() : await response.json();
     return { status: response.status, headers: response.headers, body };
   }
-  return { send, rotate, teamId, token, tokenPath, baseUrl };
+  return { send, rotate, disconnect, teamId, token, version, baseUrl };
 }
 
 it("serves SCIM discovery without Hexclave headers and scopes tokens and users to one directory", async ({ expect }) => {
@@ -70,11 +72,24 @@ it("serves SCIM discovery without Hexclave headers and scopes tokens and users t
   expect((await second.send(path)).status).toBe(404);
   expect((await second.send(path, "DELETE")).status).toBe(404);
   expect((await second.send("Users", "POST", data)).status).toBe(201);
-  const nextToken = await first.rotate();
+  const { token: nextToken, version } = await first.rotate(first.version);
   expect((await first.send(path)).status).toBe(401);
   expect((await first.send(path, "GET", undefined, nextToken)).status).toBe(200);
-  expect((await niceBackendFetch(first.tokenPath, { method: "DELETE", accessType: "server" })).status).toBe(200);
+  expect(await first.disconnect(version)).toMatchObject({ status: 200, body: { version: expect.any(String) } });
   expect((await first.send(path, "GET", undefined, nextToken)).status).toBe(401);
+});
+
+it("rejects a stale disconnect without removing the replacement directory", async ({ expect }) => {
+  await Project.createAndSwitch();
+  const directory = await createDirectory("directory");
+  const disconnected = await directory.disconnect(directory.version);
+  expect(disconnected).toMatchObject({ status: 200, body: { version: expect.any(String) } });
+  const replacement = await directory.rotate(disconnected.body.version);
+  const created = await directory.send("Users", "POST", { schemas: [userSchema], userName: "replacement@example.com" }, replacement.token);
+  expect(created.status).toBe(201);
+  expect((await directory.disconnect(directory.version)).status).toBe(409);
+  const user = await directory.send(`Users/${encodeURIComponent(created.body.id)}`, "GET", undefined, replacement.token);
+  expect(user).toMatchObject({ status: 200, body: { id: created.body.id, userName: "replacement@example.com" } });
 });
 
 it("provisions, searches, pages, replaces, patches and deletes SCIM users", async ({ expect }) => {
@@ -170,10 +185,10 @@ it("only deprovisions a bound account, retaining its binding across deactivation
 
 it("rejects email invitations when SCIM controls enrollment even without mandatory SSO", async ({ expect }) => {
   await Project.createAndSwitch();
-  const { teamId } = await createDirectory("directory");
+  const { teamId, version } = await createDirectory("directory");
   const policy = await niceBackendFetch(`/api/v1/teams/${teamId}/identity`, {
     accessType: "server", method: "PUT",
-    body: { provider_id: "directory", require_sso: false, auto_join: false, default_permission_ids: [] },
+    body: { expected_version: version, provider_id: "directory", require_sso: false, auto_join: false, default_permission_ids: [] },
   });
   expect(policy).toMatchObject({ status: 200, body: { scim_enabled: true } });
   const response = await niceBackendFetch("/api/v1/team-invitations/send-code", {

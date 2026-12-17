@@ -27,6 +27,7 @@ afterEach(() => {
 
 const path = "/teams/team%2F1/identity";
 const settings: TeamIdentity = {
+  version: "original/+&",
   provider_id: "company",
   provider_changed: false,
   provider_review: null,
@@ -70,10 +71,19 @@ describe("Team identity settings", () => {
     expect(await screen.findByText(/revokes existing team membership API keys/)).toBeTruthy();
     expect(request).toHaveBeenCalledTimes(1);
     const policy = { provider_id: "company", require_sso: true, auto_join: true, default_permission_ids: ["reader"] };
-    request.mockResolvedValueOnce(Response.json({ ...settings, ...policy }));
+    request.mockResolvedValueOnce(Response.json({ ...settings, ...policy, version: "saved" }));
     await confirm("Save policy");
     await screen.findByRole("button", { name: "Enable SCIM" });
-    expect(request).toHaveBeenLastCalledWith(adminApp, path, expect.objectContaining({ method: "PUT", body: JSON.stringify(policy) }));
+    expect(request).toHaveBeenLastCalledWith(adminApp, path, expect.objectContaining({ method: "PUT", body: JSON.stringify({ ...policy, expected_version: settings.version }) }));
+    fireEvent.click(screen.getByRole("button", { name: "Enable SCIM" }));
+    request.mockResolvedValueOnce(Response.json({ message: "Settings changed" }, { status: 409 }));
+    await confirm("Enable SCIM");
+    expect(await screen.findByText("Settings changed")).toBeTruthy();
+    expect(request).toHaveBeenLastCalledWith(adminApp, `${path}/scim-token?expected_version=saved`, { method: "POST" });
+    request.mockResolvedValueOnce(Response.json({ ...settings, version: "latest", scim_enabled: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Discard changes and reload settings" }));
+    await screen.findByRole("button", { name: "Rotate token" });
+    expect(request).toHaveBeenLastCalledWith(adminApp, path, { method: "GET" });
   });
 
   it("clears flags and permissions when disconnecting", async () => {
@@ -84,7 +94,7 @@ describe("Team identity settings", () => {
     await confirm("Disconnect provider");
     await screen.findByText(/Connect and save an OIDC provider/);
     expect(request).toHaveBeenLastCalledWith(adminApp, path, expect.objectContaining({
-      method: "PUT", body: JSON.stringify({ provider_id: null, require_sso: false, auto_join: false, default_permission_ids: [] }),
+      method: "PUT", body: JSON.stringify({ provider_id: null, require_sso: false, auto_join: false, default_permission_ids: [], expected_version: settings.version }),
     }));
   });
 
@@ -101,6 +111,7 @@ describe("Team identity settings", () => {
     await screen.findByRole("button", { name: "Enable SCIM" });
     expect(request).toHaveBeenLastCalledWith(adminApp, path, expect.objectContaining({ method: "PUT", body: expect.stringContaining('"confirm_provider_change":true') }));
     expect(request.mock.lastCall?.[2].body).toContain(`"expected_provider_fingerprint":"${review.fingerprint}"`);
+    expect(request.mock.lastCall?.[2].body).toContain(`"expected_version":"${settings.version}"`);
   });
 
   it("shows a validation message without closing the policy editor", async () => {
@@ -120,6 +131,8 @@ describe("Team identity settings", () => {
     request.mockResolvedValueOnce(new Response(null, { status: 409 }));
     await confirm("Save policy");
     expect(await screen.findByText(/already belong to another team/)).toBeTruthy();
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(request.mock.lastCall?.[2].body).toContain(`"expected_version":"${settings.version}"`);
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(await screen.findByText(/Connect and save an OIDC provider/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Discard" })).toBeTruthy();
@@ -127,12 +140,12 @@ describe("Team identity settings", () => {
 
   it("shows each token only once and confirms before clearing the directory", async () => {
     openSettings({ auto_join: true });
-    for (const label of ["Enable SCIM", "Rotate token"]) {
+    for (const [label, expected, version] of [["Enable SCIM", "original%2F%2B%26", "enabled"], ["Rotate token", "enabled", "rotated"]]) {
       const token = `test-${label}`;
       fireEvent.click(await screen.findByRole("button", { name: label }));
-      request.mockResolvedValueOnce(Response.json({ token }));
+      request.mockResolvedValueOnce(Response.json({ token, version }));
       await confirm(label);
-      expect(request).toHaveBeenLastCalledWith(adminApp, `${path}/scim-token`, { method: "POST" });
+      expect(request).toHaveBeenLastCalledWith(adminApp, `${path}/scim-token?expected_version=${expected}`, { method: "POST" });
       const field = await screen.findByDisplayValue(token);
       expect(field.getAttribute("type")).toBe("password");
       fireEvent.click(screen.getByRole("button", { name: "I’ve saved the token" }));
@@ -143,12 +156,17 @@ describe("Team identity settings", () => {
     expect(autoJoin.hasAttribute("disabled")).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Revoke token" }));
     expect(await screen.findByText(/Existing team memberships are kept/)).toBeTruthy();
-    request.mockResolvedValueOnce(Response.json({}));
+    request.mockResolvedValueOnce(Response.json({ version: "revoked" }));
     await confirm("Revoke token");
     await screen.findByRole("button", { name: "Enable SCIM" });
     expect(autoJoin.hasAttribute("disabled")).toBe(false);
     expect(autoJoin.getAttribute("aria-checked")).toBe("false");
-    expect(request).toHaveBeenLastCalledWith(adminApp, `${path}/scim-token`, { method: "DELETE" });
+    expect(request).toHaveBeenLastCalledWith(adminApp, `${path}/scim-token?expected_version=rotated`, { method: "DELETE" });
+    fireEvent.click(screen.getByRole("button", { name: "Enable SCIM" }));
+    request.mockResolvedValueOnce(Response.json({ token: "new-token", version: "enabled-again" }));
+    await confirm("Enable SCIM");
+    await screen.findByDisplayValue("new-token");
+    expect(request).toHaveBeenLastCalledWith(adminApp, `${path}/scim-token?expected_version=revoked`, { method: "POST" });
   });
 });
 

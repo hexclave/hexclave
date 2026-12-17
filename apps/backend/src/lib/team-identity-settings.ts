@@ -1,9 +1,10 @@
+import type { TeamIdentity } from '@/generated/prisma/client';
 import { getOrUndefined } from '@hexclave/shared/dist/utils/objects';
 import { getPrismaClientForTenancy, retryTransaction } from '@/prisma-client';
 import type { SmartRequestAuth } from '@/route-handlers/smart-request';
 import { KnownErrors } from '@hexclave/shared';
 import { StatusError } from '@hexclave/shared/dist/utils/errors';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { withExternalDbSyncUpdate } from './external-db-sync';
 import { listPermissionDefinitionsFromConfig, listPermissions } from './permissions';
 import { ensureTeamExists, lockTeamForUpdate } from './request-checks';
@@ -13,6 +14,7 @@ import type { Tenancy } from './tenancies';
 import type { PrismaTransaction } from './types';
 
 export type IdentitySettings = {
+  expected_version: string,
   provider_id: string | null,
   confirm_provider_change?: boolean,
   expected_provider_fingerprint?: string,
@@ -20,6 +22,22 @@ export type IdentitySettings = {
   require_sso: boolean,
   default_permission_ids: string[],
 };
+
+// Include the token generation, not just scim_enabled: disconnecting and then
+// reconnecting a directory can otherwise recreate the same visible settings.
+function identityVersion(policy: TeamIdentity | null) {
+  return createHash('sha256').update(JSON.stringify(policy && [
+    policy.tenancyId, policy.teamId, policy.createdAt, policy.updatedAt,
+    policy.providerId, policy.providerFingerprint, policy.requireSso,
+    policy.autoJoin, policy.defaultPermissionIds, policy.scimTokenHash,
+  ])).digest('hex');
+}
+
+function checkVersion(policy: TeamIdentity | null, expected: string) {
+  if (identityVersion(policy) !== expected) {
+    throw new StatusError(StatusError.Conflict, 'Team identity settings changed. Reload and review the current settings before trying again.');
+  }
+}
 
 export function providerInfo(tenancy: Tenancy, id: string) {
   return { id, display_name: getOrUndefined(tenancy.config.auth.oauth.providers, id)?.displayName || id };
@@ -59,6 +77,7 @@ export async function teamIdentitySettings(auth: SmartRequestAuth, teamId: strin
     const available = await authorize(tx, auth, teamId);
     const current = await tx.teamIdentity.findUnique({ where });
     if (update) {
+      checkVersion(current, update.expected_version);
       const providerId = update.provider_id;
       const fingerprint = providerId == null ? null : getOidcFingerprint(tenancy, providerId);
       const changed = (current?.providerId ?? null) !== providerId || (current?.providerFingerprint ?? null) !== fingerprint;
@@ -115,6 +134,7 @@ export async function teamIdentitySettings(auth: SmartRequestAuth, teamId: strin
     const provider = auth.type !== 'client' && providerChanged ? getOrUndefined(tenancy.config.auth.oauth.providers, result.providerId) : null;
     const ids = auth.type === 'client' ? (result ? [result.providerId] : []) : Object.keys(tenancy.config.auth.oauth.providers);
     return {
+      version: identityVersion(result),
       provider_id: result?.providerId ?? null,
       provider_changed: providerChanged,
       provider_review: fingerprint != null && provider?.type === 'custom_oidc' && !provider.isShared && provider.issuerUrl && provider.clientId
@@ -130,15 +150,16 @@ export async function teamIdentitySettings(auth: SmartRequestAuth, teamId: strin
   });
 }
 
-export async function setScimToken(auth: SmartRequestAuth, teamId: string, enabled: boolean) {
+export async function setScimToken(auth: SmartRequestAuth, teamId: string, enabled: boolean, expectedVersion: string) {
   const key = { tenancyId: auth.tenancy.id, teamId };
   const where = { tenancyId_teamId: key };
   const db = await getPrismaClientForTenancy(auth.tenancy);
   const token = enabled ? `scim_${randomBytes(32).toString('base64url')}` : null;
-  await retryTransaction(db, async tx => {
+  return await retryTransaction(db, async tx => {
     await lockTeamForUpdate(tx, key);
     await authorize(tx, auth, teamId);
     const policy = await tx.teamIdentity.findUnique({ where });
+    checkVersion(policy, expectedVersion);
     if (!policy) throw new StatusError(StatusError.BadRequest, 'Assign a team identity provider first.');
     if (enabled && getOidcFingerprint(auth.tenancy, policy.providerId) !== policy.providerFingerprint) {
       throw new StatusError(StatusError.BadRequest, 'Confirm the OIDC provider settings before connecting a directory.');
@@ -152,10 +173,10 @@ export async function setScimToken(auth: SmartRequestAuth, teamId: string, enabl
     if (!enabled) await tx.teamDirectoryUser.deleteMany({ where: key });
     // Never restore a pre-SCIM auto-join policy on disconnect. Removed users
     // could otherwise rejoin the next time they sign in.
-    await tx.teamIdentity.update({ where, data: {
+    const updated = await tx.teamIdentity.update({ where, data: {
       scimTokenHash: token == null ? null : hashDirectoryToken(token),
       ...(enabled ? { autoJoin: false } : {}),
     } });
+    return { token, version: identityVersion(updated) };
   });
-  return token;
 }

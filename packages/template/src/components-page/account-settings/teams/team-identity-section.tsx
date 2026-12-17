@@ -38,8 +38,8 @@ export function TeamAccessGate({ team, children }: { team: Team, children: React
     return <IssuedScimToken {...issued} onDone={() => setIssued(null)} />;
   }
   return <IdentityResource keepPreviousWhileRefreshing load={team.getIdentityAccess} loading={t("Checking team access…")} error={t("Could not check your access to this team.")}>
-    {access => access.allowed ? <>
-      <TeamIdentitySection team={team} access={access} onIssue={setIssued} />
+    {(access, refreshing) => access.allowed ? <>
+      <TeamIdentitySection team={team} access={access} accessRefreshing={refreshing} onIssue={setIssued} />
       {children}
     </> : <Section title={t("Team access required")} description={access.providerId === null
       ? t("You no longer have access to this team.")
@@ -49,9 +49,10 @@ export function TeamAccessGate({ team, children }: { team: Team, children: React
   </IdentityResource>;
 }
 
-function TeamIdentitySection({ team, access, onIssue }: {
+function TeamIdentitySection({ team, access, accessRefreshing, onIssue }: {
   team: Team,
   access: TeamIdentityAccess,
+  accessRefreshing: boolean,
   onIssue: (details: TokenDetails) => void,
 }) {
   const { t } = useTranslation();
@@ -77,7 +78,7 @@ function TeamIdentitySection({ team, access, onIssue }: {
           <Typography role="alert" variant="destructive">{t("The identity provider has changed. Reload this page or ask a project administrator to check the assignment.")}</Typography>
         </Section>;
       }
-      return <IdentitySettings team={team} identity={identity} setIdentity={setIdentity} refreshing={refreshing} provider={provider} verified={access.ssoVerified} onIssue={onIssue} />;
+      return <IdentitySettings team={team} identity={identity} setIdentity={setIdentity} refreshing={accessRefreshing || refreshing} provider={provider} verified={access.ssoVerified} onIssue={onIssue} />;
     }}
   </IdentityResource>;
 }
@@ -113,7 +114,7 @@ function IdentitySettings({ team, identity, setIdentity, refreshing, provider, v
       </div>
       {editing && <IdentityPolicyDialog team={team} identity={identity} refreshing={refreshing} verified={verified} onSave={setIdentity} onClose={() => setEditing(false)} />}
     </Section>
-    <ScimSection team={team} identity={identity} onIssue={onIssue} onDisable={() => setIdentity({ ...identity, scimEnabled: false, autoJoin: false })} />
+    <ScimSection team={team} identity={identity} refreshing={refreshing} onIssue={onIssue} onSave={setIdentity} />
   </>;
 }
 
@@ -127,6 +128,8 @@ function IdentityPolicyDialog({ team, identity, refreshing, verified, onSave, on
 }) {
   const { t } = useTranslation();
   const [draftRequireSso, setRequireSso] = useState<boolean>();
+  const [expectedVersion] = useState(identity.version);
+  const stale = expectedVersion !== identity.version;
   const [draftAutoJoin, setAutoJoin] = useState<boolean>();
   const [draftPermissions, setPermissions] = useState<string[]>();
   const requireSso = draftRequireSso ?? identity.requireSso;
@@ -140,11 +143,11 @@ function IdentityPolicyDialog({ team, identity, refreshing, verified, onSave, on
     confirmText={enabling ? t("Requiring SSO revokes all existing personal keys for this team. Members must sign in through the team provider to regain access.") : undefined}
     okButton={{
       label: t("Save policy"),
-      props: { disabled: saving || refreshing || unavailable.length > 0 },
+      props: { disabled: saving || refreshing || stale || unavailable.length > 0 },
       onClick: async () => {
         setFailed(false);
         setSaving(true);
-        const result = await Result.fromPromise(team.updateIdentity({ providerId: identity.providerId, requireSso, autoJoin, defaultPermissionIds: permissions }));
+        const result = await Result.fromPromise(team.updateIdentity({ expectedVersion, providerId: identity.providerId, requireSso, autoJoin, defaultPermissionIds: permissions }));
         setSaving(false);
         if (result.status === "error") {
           setFailed(true);
@@ -175,7 +178,8 @@ function IdentityPolicyDialog({ team, identity, refreshing, verified, onSave, on
         </Label>)}
         {unavailable.length > 0 && <Typography variant="destructive" type="label" className="break-all">{t("Uncheck permissions you cannot grant before saving: {ids}", { ids: unavailable.join(", ") })}</Typography>}
       </fieldset>
-      {failed && <Typography role="alert" variant="destructive">{t("Could not save this policy. Check your permissions and SSO session, then try again.")}</Typography>}
+      {stale && <Typography role="alert" variant="destructive">{t("Settings changed. Close and reopen this dialog to review the latest settings.")}</Typography>}
+      {failed && <Typography role="alert" variant="destructive">{t("Could not save this policy. Reload the settings and check your permissions and SSO session before trying again.")}</Typography>}
     </div>
   </ActionDialog>;
 }

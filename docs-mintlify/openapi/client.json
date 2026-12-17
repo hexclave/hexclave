@@ -5595,7 +5595,7 @@
     "/team-memberships/{team_id}/{user_id}": {
       "delete": {
         "summary": "Remove a user from a team",
-        "description": "All the users are allowed to remove themselves from a team (`user_id=me`). Only the users who have the `$remove_members` permission are allowed to remove other users from a team. `team_id` is must an ID of a team that the user is a member of.",
+        "description": "Members with team access can leave using `user_id=me`. Removing another member requires `$remove_members`. An active SCIM binding blocks manual removal, including self-removal, with HTTP 409. Ask the directory operator to deactivate the user instead.",
         "parameters": [
           {
             "name": "team_id",
@@ -6256,6 +6256,9 @@
                       },
                       "example": []
                     },
+                    "version": {
+                      "type": "string"
+                    },
                     "provider_changed": {
                       "type": "boolean"
                     },
@@ -6317,7 +6320,9 @@
                     "require_sso",
                     "auto_join",
                     "default_permission_ids",
+                    "version",
                     "provider_changed",
+                    "provider_review",
                     "available_permission_ids",
                     "available_providers",
                     "scim_enabled",
@@ -6331,7 +6336,7 @@
       },
       "put": {
         "summary": "Configure team authentication and provisioning",
-        "description": "Updates team enrollment defaults and access policy. Replace YOUR_PROVIDER_ID with the provider_id from GET /teams/{team_id}/identity. Clients must keep that value, including null for an unconfigured team. Only project administrators and server callers can assign a custom OIDC provider already enabled for sign-in on this project. To keep an assigned provider when provider_changed is true, an administrator or server caller must review issuer_url and client_id in the GET response’s provider_review, then send confirm_provider_change: true and expected_provider_fingerprint equal to that same provider_review.fingerprint. Omit both fields otherwise. An unavailable provider cannot be reapproved. Missing or stale confirmation returns 409; fetch and review again before retrying. Reapproval resets team SSO grants, deletes the SCIM directory, and revokes the SCIM token and membership keys. When provider_id is null, the same request must set require_sso to false, auto_join to false, and default_permission_ids to []. On a configured team, only project administrators and server callers can disconnect the provider this way. Disconnecting deletes the SCIM directory and revokes membership keys.",
+        "description": "Updates team enrollment defaults and access policy. Read GET /teams/{team_id}/identity and replace YOUR_VERSION with its version. A stale expected_version returns 409; reload and review before retrying. To assign the first provider or switch providers, project administrators and server callers replace YOUR_PROVIDER_ID with the intended id from available_providers. To preserve the assignment, copy provider_id from GET. Clients must preserve it, including null for an unconfigured team. To keep an assigned provider when provider_changed is true, an administrator or server caller must review issuer_url and client_id in the GET response’s provider_review, then send confirm_provider_change: true and expected_provider_fingerprint equal to that same provider_review.fingerprint. Omit both fields otherwise. An unavailable provider cannot be reapproved. Missing or stale confirmation returns 409; fetch and review again before retrying. Reapproval resets team SSO grants, deletes the SCIM directory, and revokes the SCIM token and membership keys. When provider_id is null, the same request must set require_sso to false, auto_join to false, and default_permission_ids to []. On a configured team, only project administrators and server callers can disconnect the provider this way. Disconnecting deletes the SCIM directory and revokes membership keys.",
         "parameters": [
           {
             "name": "team_id",
@@ -6371,6 +6376,10 @@
                     },
                     "example": []
                   },
+                  "expected_version": {
+                    "type": "string",
+                    "example": "YOUR_VERSION"
+                  },
                   "confirm_provider_change": {
                     "type": "boolean"
                   },
@@ -6382,13 +6391,15 @@
                   "provider_id",
                   "require_sso",
                   "auto_join",
-                  "default_permission_ids"
+                  "default_permission_ids",
+                  "expected_version"
                 ],
                 "example": {
                   "provider_id": "YOUR_PROVIDER_ID",
                   "require_sso": false,
                   "auto_join": false,
-                  "default_permission_ids": []
+                  "default_permission_ids": [],
+                  "expected_version": "YOUR_VERSION"
                 }
               }
             }
@@ -6427,6 +6438,9 @@
                         "type": "string"
                       },
                       "example": []
+                    },
+                    "version": {
+                      "type": "string"
                     },
                     "provider_changed": {
                       "type": "boolean"
@@ -6489,7 +6503,9 @@
                     "require_sso",
                     "auto_join",
                     "default_permission_ids",
+                    "version",
                     "provider_changed",
+                    "provider_review",
                     "available_permission_ids",
                     "available_providers",
                     "scim_enabled",
@@ -6559,8 +6575,16 @@
     "/teams/{team_id}/identity/scim-token": {
       "post": {
         "summary": "Enable SCIM or rotate the team directory token",
-        "description": "Project administrators, servers and authorized team managers with both $update_team and $remove_members can issue a token. Returns the new bearer token once. First enablement revokes existing membership keys, clears team SSO grants and disables auto-join. Rotation immediately invalidates the previous token without repeating those changes.",
+        "description": "Project administrators, servers and authorized team managers with both $update_team and $remove_members can issue a token. Returns the new bearer token once. First enablement revokes existing membership keys, clears team SSO grants and disables auto-join. Rotation immediately invalidates the previous token without repeating those changes. Pass the version from GET /teams/{team_id}/identity as expected_version. On 409, reload and review before retrying.",
         "parameters": [
+          {
+            "name": "expected_version",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          },
           {
             "name": "team_id",
             "in": "path",
@@ -6584,10 +6608,14 @@
                   "properties": {
                     "token": {
                       "type": "string"
+                    },
+                    "version": {
+                      "type": "string"
                     }
                   },
                   "required": [
-                    "token"
+                    "token",
+                    "version"
                   ]
                 }
               }
@@ -6597,8 +6625,16 @@
       },
       "delete": {
         "summary": "Disconnect the directory and revoke its token",
-        "description": "Deletes the directory bindings and retains current team memberships.",
+        "description": "Deletes the directory bindings and retains current team memberships. Pass the version from GET /teams/{team_id}/identity as expected_version. On 409, reload and verify the directory before retrying.",
         "parameters": [
+          {
+            "name": "expected_version",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          },
           {
             "name": "team_id",
             "in": "path",
@@ -6619,7 +6655,14 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "properties": {}
+                  "properties": {
+                    "version": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "version"
+                  ]
                 }
               }
             }

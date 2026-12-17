@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { completeTeamSso, getOidcFingerprint, withScimDirectory } from './team-identity';
 import { checkInvitationAcceptance, ensureManualEnrollmentAllowed, getTeamIdentityAccess, inaccessibleTeamIds, isMemberCredentialRevoked, memberCredentialVersion } from './team-identity-access';
 import { matchesDirectoryUser } from './team-identity-policy';
-import { teamIdentitySettings } from './team-identity-settings';
+import { setScimToken, teamIdentitySettings } from './team-identity-settings';
 import { getSoleTenancyFromProjectBranch } from './tenancies';
 
 const projectUserId = 'member';
@@ -17,7 +17,7 @@ const tx = {
   team: { update: vi.fn() },
   teamIdentity: { findUnique: vi.fn(), findMany: vi.fn(), findFirst: vi.fn() },
   teamIdentityGrant: { upsert: vi.fn(), findMany: vi.fn() },
-  teamDirectoryUser: { findUnique: vi.fn(), findMany: vi.fn(), update: vi.fn() },
+  teamDirectoryUser: { deleteMany: vi.fn(), findUnique: vi.fn(), findMany: vi.fn(), update: vi.fn() },
   teamMember: { create: vi.fn(), findUnique: vi.fn() },
   projectUserRefreshToken: { findUnique: vi.fn() },
   oAuthAuthMethod: { findUnique: vi.fn() },
@@ -62,10 +62,30 @@ it('rejects stale and missing provider confirmations before revoking credentials
   tx.teamIdentity.findUnique.mockResolvedValue({ ...policy, providerFingerprint: 'previous' });
   const settings = await teamIdentitySettings(auth, teamId, 'https://api.example.org');
   expect(settings.provider_review).toEqual({ issuer_url: provider.issuerUrl, client_id: provider.clientId, fingerprint: policy.providerFingerprint });
-  const update = { provider_id: 'work', auto_join: false, require_sso: true, default_permission_ids: [], confirm_provider_change: true };
+  const update = { expected_version: settings.version, provider_id: 'work', auto_join: false, require_sso: true, default_permission_ids: [], confirm_provider_change: true };
   for (const expected_provider_fingerprint of [undefined, 'stale']) {
     await expect(teamIdentitySettings(auth, teamId, 'https://api.example.org', { ...update, expected_provider_fingerprint })).rejects.toThrow(/Refresh team identity settings/);
   }
+  expect(tx.team.update).not.toHaveBeenCalled();
+});
+
+it('rejects a stale policy save and a disconnect targeting a replaced directory', async () => {
+  const { session, policy } = await fixture();
+  const auth = { tenancy: session.tenancy, project: session.tenancy.project, branchId: 'main', type: 'admin' } as const;
+  const api = 'https://api.example.org';
+  tx.teamIdentity.findUnique.mockResolvedValue({ ...policy, requireSso: false, scimTokenHash: null });
+  const draft = await teamIdentitySettings(auth, teamId, api);
+  tx.teamIdentity.findUnique.mockResolvedValue({ ...policy, scimTokenHash: null });
+  await expect(teamIdentitySettings(auth, teamId, api, {
+    expected_version: draft.version, provider_id: 'work', auto_join: true, require_sso: false, default_permission_ids: [],
+  })).rejects.toThrow(/settings changed/);
+
+  tx.teamIdentity.findUnique.mockResolvedValue(policy);
+  const original = await teamIdentitySettings(auth, teamId, api);
+  tx.teamIdentity.findUnique.mockResolvedValue({ ...policy, scimTokenHash: 'replacement' });
+  await expect(setScimToken(auth, teamId, false, original.version)).rejects.toThrow(/settings changed/);
+  await expect(setScimToken(auth, teamId, true, original.version)).rejects.toThrow(/settings changed/);
+  expect(tx.teamDirectoryUser.deleteMany).not.toHaveBeenCalled();
   expect(tx.team.update).not.toHaveBeenCalled();
 });
 

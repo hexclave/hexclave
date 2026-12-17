@@ -1,6 +1,7 @@
 import { urlString } from "@hexclave/shared/dist/utils/urls";
 import { it } from "../../../../helpers";
 import { Auth, Project, ProjectApiKey, Team, niceBackendFetch } from "../../../backend-helpers";
+import { getIdentityVersion } from "./team-identity-utils";
 
 async function createMemberKey(teamId: string, userId = "me", accessType: "client" | "server" = "client") {
   return await niceBackendFetch("/api/v1/user-api-keys", {
@@ -105,9 +106,10 @@ it("enforces team SSO on personal and shared key management, including by key ID
   const { userId } = await Auth.fastSignUp();
   const { teamId } = await Team.createWithCurrentAsCreator();
   await Team.addPermission(teamId, userId, "$manage_api_keys");
-  const setPolicy = async (requireSso: boolean) => await niceBackendFetch(urlString`/api/v1/teams/${teamId}/identity`, {
+  const identityPath = urlString`/api/v1/teams/${teamId}/identity`;
+  const setPolicy = async (requireSso: boolean) => await niceBackendFetch(identityPath, {
     method: "PUT", accessType: "server",
-    body: { provider_id: "corporate", require_sso: requireSso, auto_join: false, default_permission_ids: [] },
+    body: { expected_version: await getIdentityVersion(identityPath), provider_id: "corporate", require_sso: requireSso, auto_join: false, default_permission_ids: [] },
   });
   expect((await setPolicy(false)).status).toBe(200);
   const personal = await createMemberKey(teamId);
@@ -138,7 +140,7 @@ it("enforces team SSO on personal and shared key management, including by key ID
   await Project.updateConfig({ "auth.oauth.providers.corporate.issuerUrl": "https://different.example.com" });
   expect((await checkKey(issuedByServer.body.value, teamId)).body.code).toBe("API_KEY_NOT_FOUND");
   await Project.updateConfig({ "auth.oauth.providers.corporate.issuerUrl": "https://identity.example.com" });
-  const enableScim = await niceBackendFetch(urlString`/api/v1/teams/${teamId}/identity/scim-token`, { method: "POST", accessType: "server" });
+  const enableScim = await niceBackendFetch(urlString`/api/v1/teams/${teamId}/identity/scim-token?expected_version=${await getIdentityVersion(identityPath)}`, { method: "POST", accessType: "server" });
   expect(enableScim.status).toBe(200);
   expect((await checkKey(issuedByServer.body.value, teamId)).body.code).toBe("API_KEY_REVOKED");
   expect((await createMemberKey(teamId, userId, "server")).body.code).toBe("TEAM_MEMBERSHIP_NOT_FOUND");

@@ -42,10 +42,11 @@ export function TeamIdentitySection({ team }: { team: Pick<ServerTeam, "id" | "d
     );
   }
 
-  return <TeamIdentitySettings initial={request.data} api={api} teamName={team.displayName || team.id} />;
+  return <TeamIdentitySettings initial={request.data} api={api} teamName={team.displayName || team.id} reload={() => setAttempt(attempt + 1)} />;
 }
 
-function TeamIdentitySettings({ initial, api, teamName }: {
+function TeamIdentitySettings({ initial, api, teamName, reload }: {
+  reload: () => void,
   initial: TeamIdentity,
   api: ReturnType<typeof teamIdentityApi>,
   teamName: string,
@@ -107,7 +108,7 @@ function TeamIdentitySettings({ initial, api, teamName }: {
         ? "I’ve verified the issuer and client ID shown here."
         : revokesKeys || settings.require_sso !== policy.require_sso ? "I understand the impact on team access." : undefined,
       async submit() {
-        const updated = await api.save(policy, review);
+        const updated = await api.save(policy, review, settings.version);
         setSettings(updated);
         setPolicy(identityPolicy(updated));
       },
@@ -119,8 +120,8 @@ function TeamIdentitySettings({ initial, api, teamName }: {
         : "This turns off auto-join, resets current team SSO grants and revokes membership API keys. All members, including managers, need an active SCIM record and a verified sign-in to regain team access. Project admins retain dashboard access for recovery.",
       confirm: settings.scim_enabled ? "I understand the old token will be revoked." : "I’m ready to provision members and managers before they sign in.",
       async submit() {
-        const newToken = await api.issueToken();
-        setSettings({ ...settings, auto_join: false, scim_enabled: true });
+        const { token: newToken, version } = await api.issueToken(settings.version);
+        setSettings({ ...settings, version, auto_join: false, scim_enabled: true });
         setPolicy({ ...policy, auto_join: false });
         setToken(newToken);
       },
@@ -130,8 +131,8 @@ function TeamIdentitySettings({ initial, api, teamName }: {
       warning: "This disables SCIM, stops sync and deletes the team’s SCIM directory. Existing team memberships are kept. Members outside the directory may regain access. Auto-join stays off until you enable it again.",
       confirm: "I understand the directory will be deleted.",
       async submit() {
-        await api.revokeToken();
-        setSettings({ ...settings, scim_enabled: false });
+        const { version } = await api.revokeToken(settings.version);
+        setSettings({ ...settings, version, scim_enabled: false });
       },
     },
   };
@@ -252,7 +253,7 @@ function TeamIdentitySettings({ initial, api, teamName }: {
           </div>
         )}
       </DesignCard>
-      {action != null && <IdentityConfirmation {...actions[action]} teamName={teamName} onClose={() => setAction(null)} />}
+      {action != null && <IdentityConfirmation {...actions[action]} teamName={teamName} reload={reload} onClose={() => setAction(null)} />}
       {token != null && (
         <DesignDialog
           open
@@ -272,7 +273,8 @@ function TeamIdentitySettings({ initial, api, teamName }: {
   );
 }
 
-function IdentityConfirmation({ teamName, label, warning, confirm, submit, onClose }: {
+function IdentityConfirmation({ teamName, label, warning, confirm, submit, reload, onClose }: {
+  reload: () => void,
   teamName: string,
   label: string,
   warning: React.ReactNode,
@@ -281,7 +283,7 @@ function IdentityConfirmation({ teamName, label, warning, confirm, submit, onClo
   onClose: () => void,
 }) {
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ message: string, conflict: boolean } | null>(null);
 
   return (
     <ActionDialog
@@ -302,8 +304,8 @@ function IdentityConfirmation({ teamName, label, warning, confirm, submit, onClo
           setPending(false);
           if (result.status === "error") {
             setError(result.error instanceof Error && result.error.cause instanceof Response
-              ? result.error.message
-              : "Could not confirm this change. Refresh to check the current team settings before retrying.");
+              ? { message: result.error.message, conflict: result.error.cause.status === 409 }
+              : { message: "Could not confirm this change. Refresh to check the current team settings before retrying.", conflict: false });
             return "prevent-close";
           }
         },
@@ -311,7 +313,10 @@ function IdentityConfirmation({ teamName, label, warning, confirm, submit, onClo
     >
       <div className="space-y-3 text-sm">
         {warning}
-        {error != null && <DesignAlert variant="error" description={error} />}
+        {error != null && <DesignAlert variant="error" description={error.message} />}
+        {error?.conflict && (
+          <DesignButton size="sm" variant="secondary" onClick={reload}>Discard changes and reload settings</DesignButton>
+        )}
       </div>
     </ActionDialog>
   );

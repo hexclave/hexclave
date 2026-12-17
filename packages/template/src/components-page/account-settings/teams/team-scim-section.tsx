@@ -42,14 +42,17 @@ export function IssuedScimToken({ token, baseUrl, onDone }: { token: string, bas
   </div>;
 }
 
-export function ScimSection({ team, identity, onIssue, onDisable }: {
+export function ScimSection({ team, identity, refreshing, onIssue, onSave }: {
   team: Team,
   identity: TeamIdentity,
+  refreshing: boolean,
   onIssue: (details: { token: string, baseUrl: string }) => void,
-  onDisable: () => void,
+  onSave: (identity: TeamIdentity) => void,
 }) {
   const { t } = useTranslation();
-  const [action, setAction] = useState<"enable" | "rotate" | "disable" | null>(null);
+  const [pending, setPending] = useState<{ action: "enable" | "rotate" | "disable", expectedVersion: string } | null>(null);
+  const action = pending?.action;
+  const stale = pending !== null && pending.expectedVersion !== identity.version;
   const [failed, setFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const label = identity.scimEnabled ? t("Rotate token") : t("Enable SCIM");
@@ -59,13 +62,13 @@ export function ScimSection({ team, identity, onIssue, onDisable }: {
     <div className="w-full flex flex-col gap-2">
       <ShareField label={t("SCIM base URL")} value={identity.scimBaseUrl} />
       <div className="flex flex-wrap gap-2">
-        <Button variant="secondary" onClick={() => setAction(identity.scimEnabled ? "rotate" : "enable")}>{label}</Button>
-        {identity.scimEnabled && <Button variant="destructive" onClick={() => setAction("disable")}>{t("Disable SCIM")}</Button>}
+        <Button variant="secondary" disabled={refreshing} onClick={() => setPending({ action: identity.scimEnabled ? "rotate" : "enable", expectedVersion: identity.version })}>{label}</Button>
+        {identity.scimEnabled && <Button variant="destructive" disabled={refreshing} onClick={() => setPending({ action: "disable", expectedVersion: identity.version })}>{t("Disable SCIM")}</Button>}
       </div>
     </div>
-    {action !== null && <ActionDialog open danger cancelButton={{ props: { disabled: saving } }} preventClose={saving} onClose={() => {
+    {pending !== null && <ActionDialog open danger cancelButton={{ props: { disabled: saving } }} preventClose={saving} onClose={() => {
       if (saving) return;
-      setAction(null);
+      setPending(null);
       setFailed(false);
     }}
     title={action === "disable" ? t("Disable SCIM?") : action === "rotate" ? t("Rotate SCIM token?") : t("Enable SCIM?")}
@@ -76,24 +79,25 @@ export function ScimSection({ team, identity, onIssue, onDisable }: {
         : t("Enabling SCIM turns off automatic enrollment, resets every team SSO session and revokes existing personal keys for this team. Everyone, including team managers, must be provisioned and sign in with a verified directory account. A project administrator can restore access.")}
     confirmText={action === "enable" ? t("I understand I will lose team access until my account is provisioned and I sign in again.") : undefined}
     okButton={{
-      props: { disabled: saving },
-      label: action === "disable" ? t("Disable SCIM") : label,
+      props: { disabled: saving || refreshing || stale },
+      label: action === "disable" ? t("Disable SCIM") : action === "rotate" ? t("Rotate token") : t("Enable SCIM"),
       onClick: async () => {
         setFailed(false);
         setSaving(true);
-        const result = await Result.fromPromise<void | { token: string }>(action === "disable" ? team.disableScim() : team.rotateScimToken());
+        const options = { expectedVersion: pending.expectedVersion };
+        const result = await Result.fromPromise<{ version: string, token?: string }>(action === "disable" ? team.disableScim(options) : team.rotateScimToken(options));
         setSaving(false);
         if (result.status === "error") {
           setFailed(true);
           return "prevent-close";
         }
-        if (result.data === undefined) {
-          onDisable();
-        } else {
+        onSave({ ...identity, version: result.data.version, scimEnabled: action !== "disable", autoJoin: false });
+        if (result.data.token !== undefined) {
           onIssue({ token: result.data.token, baseUrl: identity.scimBaseUrl });
         }
       },
     }}>
+      {stale && <Typography role="alert" variant="destructive">{t("Settings changed. Close and reopen this dialog to review the latest settings.")}</Typography>}
       {failed && <Typography role="alert" variant="destructive">{t("Could not confirm the change. Reload the settings before trying again.")}</Typography>}
     </ActionDialog>}
   </Section>;

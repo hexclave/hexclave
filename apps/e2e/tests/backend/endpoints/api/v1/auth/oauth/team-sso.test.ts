@@ -4,6 +4,7 @@ import { expect } from "vitest";
 import { STACK_BACKEND_BASE_URL, it, localRedirectUrl } from "../../../../../../helpers";
 import { localhostUrl } from "../../../../../../helpers/ports";
 import { Auth, Project, Team, backendContext, niceBackendFetch } from "../../../../../backend-helpers";
+import { getIdentityVersion } from "../../team-identity-utils";
 
 async function createOidcProject(withDirectory = false) {
   await Project.createAndSwitch({ config: { credential_enabled: true, allow_user_api_keys: withDirectory } });
@@ -28,11 +29,11 @@ async function createManagedTeam(existing?: { teamId: string }) {
   const settings = await niceBackendFetch(path, {
     accessType: "server",
     method: "PUT",
-    body: { provider_id: "spotify", require_sso: true, auto_join: true, default_permission_ids: [] },
+    body: { expected_version: await getIdentityVersion(path), provider_id: "spotify", require_sso: true, auto_join: true, default_permission_ids: [] },
   });
   expect(settings.status).toBe(200);
   return {
-    teamId, path,
+    teamId, path, version: settings.body.version,
     async access(accessToken: string) {
       const response = await niceBackendFetch(`${path}/access`, { accessType: "client", userAuth: { accessToken } });
       expect(response.status).toBe(200);
@@ -146,7 +147,7 @@ it("defers OIDC enrollment until TOTP succeeds and proves the post-MFA session",
 it("removes access and personal keys on SCIM deactivation without restoring old credentials on re-enrollment", async () => {
   await createOidcProject(true);
   const team = await createManagedTeam();
-  const issued = await niceBackendFetch(`${team.path}/scim-token`, { method: "POST", accessType: "server" });
+  const issued = await niceBackendFetch(`${team.path}/scim-token?expected_version=${encodeURIComponent(team.version)}`, { method: "POST", accessType: "server" });
   expect(issued.status).toBe(200);
   const { body: settings } = await niceBackendFetch(team.path, { accessType: "server" });
   expect(settings).toMatchObject({ auto_join: false, scim_enabled: true });

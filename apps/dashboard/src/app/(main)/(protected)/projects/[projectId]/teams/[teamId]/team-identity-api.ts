@@ -2,7 +2,8 @@ import { sendInternalAdminRequest } from "@/lib/hexclave-app-internals";
 import { yupArray, yupBoolean, yupObject, yupString } from "@hexclave/shared/dist/schema-fields";
 import type { InferType } from "yup";
 
-const identitySchema = yupObject({
+const versionSchema = yupObject({ version: yupString().defined().nonEmpty() }).defined();
+const identitySchema = versionSchema.shape({
   provider_id: yupString().nullable().defined(),
   provider_changed: yupBoolean().defined(),
   provider_review: yupObject({
@@ -22,7 +23,7 @@ const identitySchema = yupObject({
   }).defined()).defined(),
 }).defined();
 
-const tokenSchema = yupObject({ token: yupString().defined().nonEmpty() }).defined();
+const tokenSchema = versionSchema.shape({ token: yupString().defined().nonEmpty() });
 
 export type TeamIdentity = InferType<typeof identitySchema>;
 
@@ -50,13 +51,14 @@ async function identityErrorDetail(response: Response) {
 
 export function teamIdentityApi(adminApp: object, teamId: string) {
   const path = `/teams/${encodeURIComponent(teamId)}/identity`;
+  const tokenPath = (version: string) => `${path}/scim-token?expected_version=${encodeURIComponent(version)}`;
 
   async function request(url: string, options: RequestInit) {
     const response = await sendInternalAdminRequest(adminApp, url, options);
     if (!response.ok) {
       const detail = await identityErrorDetail(response);
       const fallback = response.status === 409
-        ? "The provider may already belong to another team, or its configuration changed. Refresh and check the provider before trying again."
+        ? "Team identity settings may have changed, or the provider may already belong to another team."
         : "Could not confirm this change. Refresh to check the current team settings before retrying.";
       throw new Error(detail || fallback, { cause: response });
     }
@@ -68,23 +70,24 @@ export function teamIdentityApi(adminApp: object, teamId: string) {
       const response = await request(path, { method: "GET" });
       return await identitySchema.validate(await response.json(), { strict: true });
     },
-    async save(policy: ReturnType<typeof identityPolicy>, review: TeamIdentity["provider_review"]) {
+    async save(policy: ReturnType<typeof identityPolicy>, review: TeamIdentity["provider_review"], version: string) {
+      const changes = policy.provider_id == null
+        ? { provider_id: null, require_sso: false, auto_join: false, default_permission_ids: [] }
+        : { ...policy, ...(review != null && { confirm_provider_change: true, expected_provider_fingerprint: review.fingerprint }) };
       const response = await request(path, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(policy.provider_id == null
-          ? { provider_id: null, require_sso: false, auto_join: false, default_permission_ids: [] }
-          : { ...policy, ...(review != null && { confirm_provider_change: true, expected_provider_fingerprint: review.fingerprint }) }),
+        body: JSON.stringify({ ...changes, expected_version: version }),
       });
       return await identitySchema.validate(await response.json(), { strict: true });
     },
-    async issueToken() {
-      const response = await request(`${path}/scim-token`, { method: "POST" });
-      const { token } = await tokenSchema.validate(await response.json(), { strict: true });
-      return token;
+    async issueToken(version: string) {
+      const response = await request(tokenPath(version), { method: "POST" });
+      return await tokenSchema.validate(await response.json(), { strict: true });
     },
-    async revokeToken() {
-      await request(`${path}/scim-token`, { method: "DELETE" });
+    async revokeToken(version: string) {
+      const response = await request(tokenPath(version), { method: "DELETE" });
+      return await versionSchema.validate(await response.json(), { strict: true });
     },
   };
 }
