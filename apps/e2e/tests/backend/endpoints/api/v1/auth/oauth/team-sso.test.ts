@@ -1,4 +1,5 @@
 import { generateTOTP } from "@oslojs/otp";
+import { decodeJwt } from "jose";
 import { expect } from "vitest";
 import { STACK_BACKEND_BASE_URL, it, localRedirectUrl } from "../../../../../../helpers";
 import { localhostUrl } from "../../../../../../helpers/ports";
@@ -21,8 +22,8 @@ async function createOidcProject(withDirectory = false) {
   });
 }
 
-async function createManagedTeam() {
-  const { teamId } = await Team.create();
+async function createManagedTeam(existing?: { teamId: string }) {
+  const { teamId } = existing ?? await Team.create();
   const path = `/api/v1/teams/${encodeURIComponent(teamId)}/identity`;
   const settings = await niceBackendFetch(path, {
     accessType: "server",
@@ -98,6 +99,30 @@ it("does not enroll or prove a session for an explicit provider link", async () 
   expect(await team.members()).toEqual([]);
   expect(await team.access(linked.body.access_token)).toMatchObject({ allowed: false, sso_verified: false });
 });
+
+for (const mfa of [false, true]) {
+  it(`includes a previously selected team in the first OIDC token (MFA: ${mfa})`, async () => {
+    await createOidcProject();
+    await Auth.OAuth.signIn();
+    const existing = await Team.createWithCurrentAsCreator();
+    const selected = await niceBackendFetch("/api/v1/users/me", {
+      accessType: "client", method: "PATCH", body: { selected_team_id: existing.teamId },
+    });
+    expect(selected.status).toBe(200);
+    const totp = mfa ? await Auth.Mfa.setupTotpMfa() : null;
+    backendContext.set({ userAuth: null });
+    const team = await createManagedTeam(existing);
+    const { authorizationCode } = await Auth.OAuth.getAuthorizationCode();
+    const response = await exchange(authorizationCode);
+    if (totp) expect(response.body.code).toBe("MULTI_FACTOR_AUTHENTICATION_REQUIRED");
+    const result = totp ? await niceBackendFetch("/api/v1/auth/mfa/sign-in", {
+      method: "POST", accessType: "client",
+      body: { code: response.body.details.attempt_code, type: "totp", totp: generateTOTP(totp.totpSecret, 30, 6) },
+    }) : response;
+    expect(result.status).toBe(200);
+    expect(decodeJwt(result.body.access_token).selected_team_id).toBe(team.teamId);
+  }, { retry: 1 });
+}
 
 it("defers OIDC enrollment until TOTP succeeds and proves the post-MFA session", async () => {
   await createOidcProject();

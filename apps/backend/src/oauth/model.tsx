@@ -12,6 +12,7 @@ import { getPrismaClientForTenancy, globalPrismaClient } from "@/prisma-client";
 import { AuthorizationCode, AuthorizationCodeModel, Client, Falsey, RefreshToken, Token, User } from "@node-oauth/oauth2-server";
 import { KnownErrors } from "@hexclave/shared";
 import { HexclaveAssertionError, StatusError, captureError, throwErr } from "@hexclave/shared/dist/utils/errors";
+import { randomUUID } from "node:crypto";
 import { getProjectBranchFromClientId } from ".";
 import { completeOAuthTeamSso, type OAuthTeamSso } from "./team-sso";
 const PrismaClientKnownRequestError = Prisma.PrismaClientKnownRequestError;
@@ -122,6 +123,11 @@ export class OAuthModel implements AuthorizationCodeModel {
 
     const refreshTokenObj = await this._getOrCreateRefreshTokenObj(client, user, scope);
 
+    // The OAuth library requests a token string before saveToken checks MFA.
+    // For OIDC, reserve an opaque, non-JWT value here; only saveToken returns
+    // credentials to the caller, after the session grant has committed.
+    if (user.teamSso != null) return randomUUID();
+
     const accessToken = await generateAccessTokenFromRefreshTokenIfValid({
       tenancy,
       refreshTokenObj,
@@ -176,6 +182,7 @@ export class OAuthModel implements AuthorizationCodeModel {
   async saveToken(token: Token, client: Client, user: User): Promise<Token | Falsey> {
     const afterCallbackRedirectUrl = user.afterCallbackRedirectUrl ?? null;
 
+    if (user.teamSso != null && !token.refreshToken) throw new KnownErrors.RefreshTokenNotFoundOrExpired();
     if (token.refreshToken) {
       const tenancy = await getSoleTenancyFromProjectBranch(...getProjectBranchFromClientId(client.id));
       const prisma = await getPrismaClientForTenancy(tenancy);
@@ -214,6 +221,13 @@ export class OAuthModel implements AuthorizationCodeModel {
           refreshToken: token.refreshToken,
           oauthSession: { id: refreshTokenId, expiresAt: token.refreshTokenExpiresAt },
         });
+        const accessToken = await generateAccessTokenFromRefreshTokenIfValid({
+          tenancy,
+          refreshTokenObj: { id: refreshTokenId, projectUserId: user.id, expiresAt: token.refreshTokenExpiresAt ?? null },
+          apiUrl: this.apiUrl,
+        });
+        if (!accessToken) throw new KnownErrors.RefreshTokenNotFoundOrExpired();
+        token.accessToken = accessToken;
       } else {
         await globalPrismaClient.projectUserRefreshToken.upsert({
           where: {

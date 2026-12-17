@@ -664,6 +664,7 @@ type CreateRefreshTokenOptions = {
 }
 
 type CreateAuthTokensOptions = CreateRefreshTokenOptions & {
+  beforeAccessToken?: (refreshToken: string) => Promise<void>,
   // See `apiUrl` on GenerateAccessTokenOptions — flows through to the signed
   // access token's `iss` claim.
   apiUrl: string,
@@ -690,6 +691,7 @@ export async function createRefreshTokenObj(options: CreateRefreshTokenOptions) 
 
 export async function createAuthTokens(options: CreateAuthTokensOptions) {
   const refreshTokenObj = await createRefreshTokenObj(options);
+  await options.beforeAccessToken?.(refreshTokenObj.refreshToken);
 
   const accessToken = await generateAccessTokenFromRefreshTokenIfValid({
     tenancy: options.tenancy,

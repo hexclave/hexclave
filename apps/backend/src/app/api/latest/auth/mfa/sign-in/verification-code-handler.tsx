@@ -73,14 +73,15 @@ export const mfaVerificationCodeHandler = createVerificationCodeHandler({
     }
   },
   async handler(tenancy, {}, data, body, _user, apiUrl) {
+    const teamSso = data.method === "oauth" && data.team_sso?.providerId === data.oauth_provider ? data.team_sso : undefined;
     const { refreshToken, accessToken } = await createAuthTokens({
       tenancy,
       projectUserId: data.user_id,
       apiUrl,
+      beforeAccessToken: teamSso == null ? undefined : async refreshToken => {
+        await completeOAuthTeamSso({ tenancy, projectUserId: data.user_id, refreshToken, teamSso });
+      },
     });
-    if (data.method === "oauth" && data.team_sso != null && data.team_sso.providerId === data.oauth_provider) {
-      await completeOAuthTeamSso({ tenancy, projectUserId: data.user_id, refreshToken, teamSso: data.team_sso });
-    }
     if (data.method != null) {
       logSignInAttemptInBackground(tenancy, {
         outcome: "success",

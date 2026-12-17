@@ -18,7 +18,7 @@ const mock = vi.hoisted(() => {
     },
     projectUser: { findUniqueOrThrow: vi.fn(async () => ({ projectUserId: "user", requiresTotpMfa: false })) },
   };
-  return { tenancy, session, code, prisma, grant: vi.fn(), mfa: vi.fn(async () => new Error("MFA required")), pending: vi.fn() };
+  return { tenancy, session, code, prisma, grant: vi.fn(), sign: vi.fn(async () => "access-token"), mfa: vi.fn(async () => new Error("MFA required")), pending: vi.fn() };
 });
 
 vi.mock("@/generated/prisma/client", () => ({ Prisma: { PrismaClientKnownRequestError: class extends Error {} } }));
@@ -37,7 +37,7 @@ vi.mock("@/lib/tenancies", () => ({
 vi.mock("@/lib/tokens", () => ({
   createRefreshTokenObj: async () => mock.session,
   isRefreshTokenValid: async () => true,
-  generateAccessTokenFromRefreshTokenIfValid: async () => "access-token",
+  generateAccessTokenFromRefreshTokenIfValid: mock.sign,
 }));
 vi.mock("@/prisma-client", () => ({
   globalPrismaClient: mock.prisma,
@@ -93,7 +93,11 @@ it("only completes SSO on single-use PKCE redemption with the actual issued sess
   await expect(exchange("wrong")).rejects.toBeInstanceOf(InvalidGrantError);
   expect(mock.code.delete).not.toHaveBeenCalled();
   expect(mock.grant).not.toHaveBeenCalled();
-  expect((await exchange()).refreshToken).toBe(mock.session.refreshToken);
+  const issued = await exchange();
+  expect(issued.refreshToken).toBe(mock.session.refreshToken);
+  expect(issued.accessToken).toBe("access-token");
+  expect(mock.sign).toHaveBeenCalledOnce();
+  expect(mock.sign.mock.invocationCallOrder[0]).toBeGreaterThan(mock.grant.mock.invocationCallOrder[0]);
   expect(mock.prisma.projectUserRefreshToken.updateManyAndReturn).toHaveBeenCalledWith(expect.objectContaining({
     where: { tenancyId: mock.tenancy.id, ...mock.session, isImpersonation: false },
   }));
@@ -131,6 +135,7 @@ it("challenges MFA instead of proving the pre-MFA session", async () => {
   mock.prisma.projectUser.findUniqueOrThrow.mockResolvedValueOnce({ projectUserId: "user", requiresTotpMfa: true });
   await issue();
   await expect(exchange()).rejects.toThrow(/MFA required/);
+  expect(mock.sign).not.toHaveBeenCalled();
   expect(mock.mfa).toHaveBeenCalledWith(expect.objectContaining({ method: "oauth", teamSso: proof, userId: "user" }));
   expect(mock.grant).not.toHaveBeenCalled();
 });
