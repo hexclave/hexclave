@@ -47,7 +47,14 @@ $$;
 -- SPLIT_STATEMENT_SENTINEL
 -- SINGLE_STATEMENT_SENTINEL
 -- RUN_OUTSIDE_TRANSACTION_SENTINEL
-SET statement_timeout = 0;
+-- The runner holds the migration advisory lock across both builds. Allow time for
+-- two scans per index, but fail quickly on a blocker so a retry can resume safely.
+SET statement_timeout = '15min';
+
+-- SPLIT_STATEMENT_SENTINEL
+-- SINGLE_STATEMENT_SENTINEL
+-- RUN_OUTSIDE_TRANSACTION_SENTINEL
+SET lock_timeout = '5s';
 
 -- SPLIT_STATEMENT_SENTINEL
 -- SINGLE_STATEMENT_SENTINEL
@@ -60,6 +67,11 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS "TeamMember_tenancyId_teamId_idx"
 -- RUN_OUTSIDE_TRANSACTION_SENTINEL
 CREATE INDEX CONCURRENTLY IF NOT EXISTS "TeamMemberDirectPermission_tenancyId_teamId_idx"
   ON /* SCHEMA_NAME_SENTINEL */."TeamMemberDirectPermission"("tenancyId", "teamId");
+
+-- SPLIT_STATEMENT_SENTINEL
+-- SINGLE_STATEMENT_SENTINEL
+-- RUN_OUTSIDE_TRANSACTION_SENTINEL
+RESET lock_timeout;
 
 -- SPLIT_STATEMENT_SENTINEL
 -- SINGLE_STATEMENT_SENTINEL
