@@ -22,6 +22,8 @@ describe("parseWebhookOpenAPI", () => {
       }],
     });
 
+    // A type array alone does not prevent an additional enum from rejecting every string.
+    expect(JSON.stringify(result)).not.toContain('"enum":[null]');
     expect(result).toMatchObject({
       openapi: "3.1.0",
       webhooks: {

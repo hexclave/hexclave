@@ -231,8 +231,8 @@ function getFieldSchema(field: yup.SchemaFieldDescription, crudOperation?: Capit
   switch (field.type) {
     case 'string': {
       const oneOf = (field as any).oneOf as unknown[] | undefined;
-      // `enum` is an additional constraint, so it must permit null whenever the type does.
-      const enumValues = oneOf && isFieldNullable(field) && !oneOf.includes(null) ? [...oneOf, null] : oneOf;
+      // Yup describes unrestricted strings with an empty oneOf. Only extend a real enum.
+      const enumValues = oneOf && oneOf.length > 0 && isFieldNullable(field) && !oneOf.includes(null) ? [...oneOf, null] : oneOf;
       return {
         type: getOpenApiType(field, 'string'),
         ...enumValues && enumValues.length > 0 ? { enum: enumValues } : {},

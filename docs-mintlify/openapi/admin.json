@@ -486,9 +486,6 @@
                             "string",
                             "null"
                           ],
-                          "enum": [
-                            null
-                          ],
                           "example": "b3d396b8-c574-4c80-97b3-50031675ceb2",
                           "description": "The cursor to fetch the next page of results. null if there is no next page."
                         }
@@ -974,9 +971,6 @@
                           "type": [
                             "string",
                             "null"
-                          ],
-                          "enum": [
-                            null
                           ],
                           "example": "b3d396b8-c574-4c80-97b3-50031675ceb2",
                           "description": "The cursor to fetch the next page of results. null if there is no next page."
@@ -1667,9 +1661,6 @@
                             "string",
                             "null"
                           ],
-                          "enum": [
-                            null
-                          ],
                           "example": "b3d396b8-c574-4c80-97b3-50031675ceb2",
                           "description": "The cursor to fetch the next page of results. null if there is no next page."
                         }
@@ -1786,9 +1777,6 @@
                           "type": [
                             "string",
                             "null"
-                          ],
-                          "enum": [
-                            null
                           ],
                           "example": "b3d396b8-c574-4c80-97b3-50031675ceb2",
                           "description": "The cursor to fetch the next page of results. null if there is no next page."
@@ -2769,9 +2757,6 @@
                           "type": [
                             "string",
                             "null"
-                          ],
-                          "enum": [
-                            null
                           ]
                         }
                       },
@@ -2856,9 +2841,6 @@
                           "type": [
                             "string",
                             "null"
-                          ],
-                          "enum": [
-                            null
                           ],
                           "example": "b3d396b8-c574-4c80-97b3-50031675ceb2",
                           "description": "The cursor to fetch the next page of results. null if there is no next page."
@@ -3037,9 +3019,6 @@
                             "string",
                             "null"
                           ],
-                          "enum": [
-                            null
-                          ],
                           "example": "b3d396b8-c574-4c80-97b3-50031675ceb2",
                           "description": "The cursor to fetch the next page of results. null if there is no next page."
                         }
@@ -3145,9 +3124,6 @@
                     "type": [
                       "string",
                       "null"
-                    ],
-                    "enum": [
-                      null
                     ]
                   },
                   "to": {
@@ -3825,9 +3801,6 @@
                           "type": [
                             "string",
                             "null"
-                          ],
-                          "enum": [
-                            null
                           ],
                           "example": "b3d396b8-c574-4c80-97b3-50031675ceb2",
                           "description": "The cursor to fetch the next page of results. null if there is no next page."
@@ -5675,9 +5648,6 @@
                       "type": [
                         "string",
                         "null"
-                      ],
-                      "enum": [
-                        null
                       ]
                     },
                     "project_id": {
@@ -5687,9 +5657,6 @@
                       "type": [
                         "string",
                         "null"
-                      ],
-                      "enum": [
-                        null
                       ]
                     },
                     "already_bought_non_stackable": {
@@ -5800,9 +5767,6 @@
                           "type": [
                             "string",
                             "null"
-                          ],
-                          "enum": [
-                            null
                           ],
                           "example": "b3d396b8-c574-4c80-97b3-50031675ceb2",
                           "description": "The cursor to fetch the next page of results. null if there is no next page."
@@ -6146,9 +6110,6 @@
                             "string",
                             "null"
                           ],
-                          "enum": [
-                            null
-                          ],
                           "example": "b3d396b8-c574-4c80-97b3-50031675ceb2",
                           "description": "The cursor to fetch the next page of results. null if there is no next page."
                         }
@@ -6383,9 +6344,6 @@
                           "type": [
                             "string",
                             "null"
-                          ],
-                          "enum": [
-                            null
                           ],
                           "example": "b3d396b8-c574-4c80-97b3-50031675ceb2",
                           "description": "The cursor to fetch the next page of results. null if there is no next page."
@@ -6746,9 +6704,6 @@
                             "string",
                             "null"
                           ],
-                          "enum": [
-                            null
-                          ],
                           "example": "b3d396b8-c574-4c80-97b3-50031675ceb2",
                           "description": "The cursor to fetch the next page of results. null if there is no next page."
                         }
@@ -7099,18 +7054,12 @@
                                 "type": [
                                   "string",
                                   "null"
-                                ],
-                                "enum": [
-                                  null
                                 ]
                               },
                               "primary_email": {
                                 "type": [
                                   "string",
                                   "null"
-                                ],
-                                "enum": [
-                                  null
                                 ]
                               }
                             },
@@ -7149,9 +7098,6 @@
                           "type": [
                             "string",
                             "null"
-                          ],
-                          "enum": [
-                            null
                           ]
                         }
                       },
@@ -7211,18 +7157,12 @@
                           "type": [
                             "string",
                             "null"
-                          ],
-                          "enum": [
-                            null
                           ]
                         },
                         "primary_email": {
                           "type": [
                             "string",
                             "null"
-                          ],
-                          "enum": [
-                            null
                           ]
                         }
                       },
@@ -7316,18 +7256,12 @@
                             "type": [
                               "string",
                               "null"
-                            ],
-                            "enum": [
-                              null
                             ]
                           },
                           "browser_session_id": {
                             "type": [
                               "string",
                               "null"
-                            ],
-                            "enum": [
-                              null
                             ]
                           },
                           "event_count": {
@@ -7364,9 +7298,6 @@
                           "type": [
                             "string",
                             "null"
-                          ],
-                          "enum": [
-                            null
                           ]
                         }
                       },
@@ -7492,9 +7423,6 @@
                             "type": [
                               "string",
                               "null"
-                            ],
-                            "enum": [
-                              null
                             ]
                           },
                           "event_count": {
@@ -7619,27 +7547,18 @@
                                 "type": [
                                   "string",
                                   "null"
-                                ],
-                                "enum": [
-                                  null
                                 ]
                               },
                               "regionCode": {
                                 "type": [
                                   "string",
                                   "null"
-                                ],
-                                "enum": [
-                                  null
                                 ]
                               },
                               "cityName": {
                                 "type": [
                                   "string",
                                   "null"
-                                ],
-                                "enum": [
-                                  null
                                 ]
                               },
                               "latitude": {
@@ -7658,9 +7577,6 @@
                                 "type": [
                                   "string",
                                   "null"
-                                ],
-                                "enum": [
-                                  null
                                 ]
                               }
                             },
@@ -7684,9 +7600,6 @@
                           "type": [
                             "string",
                             "null"
-                          ],
-                          "enum": [
-                            null
                           ],
                           "example": "b3d396b8-c574-4c80-97b3-50031675ceb2",
                           "description": "The cursor to fetch the next page of results. null if there is no next page."
@@ -7971,9 +7884,6 @@
                           "type": [
                             "string",
                             "null"
-                          ],
-                          "enum": [
-                            null
                           ],
                           "example": "b3d396b8-c574-4c80-97b3-50031675ceb2",
                           "description": "The cursor to fetch the next page of results. null if there is no next page."
@@ -8371,9 +8281,6 @@
                                   "string",
                                   "null"
                                 ],
-                                "enum": [
-                                  null
-                                ],
                                 "example": "johndoe@example.com",
                                 "description": "Primary email"
                               },
@@ -8391,9 +8298,6 @@
                                 "type": [
                                   "string",
                                   "null"
-                                ],
-                                "enum": [
-                                  null
                                 ],
                                 "example": "John Doe",
                                 "description": "Human-readable user display name. This is not a unique identifier."
@@ -8434,9 +8338,6 @@
                                       "string",
                                       "null"
                                     ],
-                                    "enum": [
-                                      null
-                                    ],
                                     "example": "https://example.com/image.jpg",
                                     "description": "URL of the profile image for team. Can be a Base64 encoded image. Must be smaller than 100KB. Please compress and crop to a square before passing in."
                                   },
@@ -8472,9 +8373,6 @@
                                   "string",
                                   "null"
                                 ],
-                                "enum": [
-                                  null
-                                ],
                                 "example": "team-id",
                                 "description": "ID of the team currently selected by the user"
                               },
@@ -8482,9 +8380,6 @@
                                 "type": [
                                   "string",
                                   "null"
-                                ],
-                                "enum": [
-                                  null
                                 ],
                                 "example": "https://example.com/image.jpg",
                                 "description": "URL of the profile image for user. Can be a Base64 encoded image. Must be smaller than 100KB. Please compress and crop to a square before passing in."
@@ -8568,9 +8463,6 @@
                                   "string",
                                   "null"
                                 ],
-                                "enum": [
-                                  null
-                                ],
                                 "example": null,
                                 "description": "Public reason shown to the user explaining why they are restricted. Optional."
                               },
@@ -8579,9 +8471,6 @@
                                   "string",
                                   "null"
                                 ],
-                                "enum": [
-                                  null
-                                ],
                                 "example": null,
                                 "description": "Private details about the restriction (e.g., which sign-up rule triggered). Only visible to server access and above."
                               },
@@ -8589,9 +8478,6 @@
                                 "type": [
                                   "string",
                                   "null"
-                                ],
-                                "enum": [
-                                  null
                                 ],
                                 "example": "US",
                                 "description": "Best-effort ISO country code captured at sign-up time from request geo headers."
@@ -8654,9 +8540,6 @@
                               "string",
                               "null"
                             ],
-                            "enum": [
-                              null
-                            ],
                             "example": "John Doe",
                             "description": "Human-readable team member display name. This is not a unique identifier. Note that this is separate from the display_name of the user."
                           },
@@ -8664,9 +8547,6 @@
                             "type": [
                               "string",
                               "null"
-                            ],
-                            "enum": [
-                              null
                             ],
                             "example": "https://example.com/image.jpg",
                             "description": "URL of the profile image for team member. Can be a Base64 encoded image. Must be smaller than 100KB. Please compress and crop to a square before passing in."
@@ -8686,9 +8566,6 @@
                           "type": [
                             "string",
                             "null"
-                          ],
-                          "enum": [
-                            null
                           ],
                           "example": "b3d396b8-c574-4c80-97b3-50031675ceb2",
                           "description": "The cursor to fetch the next page of results. null if there is no next page."
@@ -8757,9 +8634,6 @@
                             "string",
                             "null"
                           ],
-                          "enum": [
-                            null
-                          ],
                           "example": "johndoe@example.com",
                           "description": "Primary email"
                         },
@@ -8777,9 +8651,6 @@
                           "type": [
                             "string",
                             "null"
-                          ],
-                          "enum": [
-                            null
                           ],
                           "example": "John Doe",
                           "description": "Human-readable user display name. This is not a unique identifier."
@@ -8820,9 +8691,6 @@
                                 "string",
                                 "null"
                               ],
-                              "enum": [
-                                null
-                              ],
                               "example": "https://example.com/image.jpg",
                               "description": "URL of the profile image for team. Can be a Base64 encoded image. Must be smaller than 100KB. Please compress and crop to a square before passing in."
                             },
@@ -8858,9 +8726,6 @@
                             "string",
                             "null"
                           ],
-                          "enum": [
-                            null
-                          ],
                           "example": "team-id",
                           "description": "ID of the team currently selected by the user"
                         },
@@ -8868,9 +8733,6 @@
                           "type": [
                             "string",
                             "null"
-                          ],
-                          "enum": [
-                            null
                           ],
                           "example": "https://example.com/image.jpg",
                           "description": "URL of the profile image for user. Can be a Base64 encoded image. Must be smaller than 100KB. Please compress and crop to a square before passing in."
@@ -8954,9 +8816,6 @@
                             "string",
                             "null"
                           ],
-                          "enum": [
-                            null
-                          ],
                           "example": null,
                           "description": "Public reason shown to the user explaining why they are restricted. Optional."
                         },
@@ -8965,9 +8824,6 @@
                             "string",
                             "null"
                           ],
-                          "enum": [
-                            null
-                          ],
                           "example": null,
                           "description": "Private details about the restriction (e.g., which sign-up rule triggered). Only visible to server access and above."
                         },
@@ -8975,9 +8831,6 @@
                           "type": [
                             "string",
                             "null"
-                          ],
-                          "enum": [
-                            null
                           ],
                           "example": "US",
                           "description": "Best-effort ISO country code captured at sign-up time from request geo headers."
@@ -9040,9 +8893,6 @@
                         "string",
                         "null"
                       ],
-                      "enum": [
-                        null
-                      ],
                       "example": "John Doe",
                       "description": "Human-readable team member display name. This is not a unique identifier. Note that this is separate from the display_name of the user."
                     },
@@ -9050,9 +8900,6 @@
                       "type": [
                         "string",
                         "null"
-                      ],
-                      "enum": [
-                        null
                       ],
                       "example": "https://example.com/image.jpg",
                       "description": "URL of the profile image for team member. Can be a Base64 encoded image. Must be smaller than 100KB. Please compress and crop to a square before passing in."
@@ -9110,9 +8957,6 @@
                       "string",
                       "null"
                     ],
-                    "enum": [
-                      null
-                    ],
                     "example": "https://example.com/image.jpg",
                     "description": "URL of the profile image for team member. Can be a Base64 encoded image. Must be smaller than 100KB. Please compress and crop to a square before passing in."
                   }
@@ -9150,9 +8994,6 @@
                             "string",
                             "null"
                           ],
-                          "enum": [
-                            null
-                          ],
                           "example": "johndoe@example.com",
                           "description": "Primary email"
                         },
@@ -9170,9 +9011,6 @@
                           "type": [
                             "string",
                             "null"
-                          ],
-                          "enum": [
-                            null
                           ],
                           "example": "John Doe",
                           "description": "Human-readable user display name. This is not a unique identifier."
@@ -9213,9 +9051,6 @@
                                 "string",
                                 "null"
                               ],
-                              "enum": [
-                                null
-                              ],
                               "example": "https://example.com/image.jpg",
                               "description": "URL of the profile image for team. Can be a Base64 encoded image. Must be smaller than 100KB. Please compress and crop to a square before passing in."
                             },
@@ -9251,9 +9086,6 @@
                             "string",
                             "null"
                           ],
-                          "enum": [
-                            null
-                          ],
                           "example": "team-id",
                           "description": "ID of the team currently selected by the user"
                         },
@@ -9261,9 +9093,6 @@
                           "type": [
                             "string",
                             "null"
-                          ],
-                          "enum": [
-                            null
                           ],
                           "example": "https://example.com/image.jpg",
                           "description": "URL of the profile image for user. Can be a Base64 encoded image. Must be smaller than 100KB. Please compress and crop to a square before passing in."
@@ -9347,9 +9176,6 @@
                             "string",
                             "null"
                           ],
-                          "enum": [
-                            null
-                          ],
                           "example": null,
                           "description": "Public reason shown to the user explaining why they are restricted. Optional."
                         },
@@ -9358,9 +9184,6 @@
                             "string",
                             "null"
                           ],
-                          "enum": [
-                            null
-                          ],
                           "example": null,
                           "description": "Private details about the restriction (e.g., which sign-up rule triggered). Only visible to server access and above."
                         },
@@ -9368,9 +9191,6 @@
                           "type": [
                             "string",
                             "null"
-                          ],
-                          "enum": [
-                            null
                           ],
                           "example": "US",
                           "description": "Best-effort ISO country code captured at sign-up time from request geo headers."
@@ -9433,9 +9253,6 @@
                         "string",
                         "null"
                       ],
-                      "enum": [
-                        null
-                      ],
                       "example": "John Doe",
                       "description": "Human-readable team member display name. This is not a unique identifier. Note that this is separate from the display_name of the user."
                     },
@@ -9443,9 +9260,6 @@
                       "type": [
                         "string",
                         "null"
-                      ],
-                      "enum": [
-                        null
                       ],
                       "example": "https://example.com/image.jpg",
                       "description": "URL of the profile image for team member. Can be a Base64 encoded image. Must be smaller than 100KB. Please compress and crop to a square before passing in."
@@ -9704,9 +9518,6 @@
                               "string",
                               "null"
                             ],
-                            "enum": [
-                              null
-                            ],
                             "example": "https://example.com/image.jpg",
                             "description": "URL of the profile image for team. Can be a Base64 encoded image. Must be smaller than 100KB. Please compress and crop to a square before passing in."
                           },
@@ -9745,9 +9556,6 @@
                           "type": [
                             "string",
                             "null"
-                          ],
-                          "enum": [
-                            null
                           ],
                           "example": "b3d396b8-c574-4c80-97b3-50031675ceb2",
                           "description": "The cursor to fetch the next page of results. null if there is no next page."
@@ -9810,9 +9618,6 @@
                     "type": [
                       "string",
                       "null"
-                    ],
-                    "enum": [
-                      null
                     ],
                     "example": "https://example.com/image.jpg",
                     "description": "URL of the profile image for team. Can be a Base64 encoded image. Must be smaller than 100KB. Please compress and crop to a square before passing in."
@@ -9890,9 +9695,6 @@
                       "type": [
                         "string",
                         "null"
-                      ],
-                      "enum": [
-                        null
                       ],
                       "example": "https://example.com/image.jpg",
                       "description": "URL of the profile image for team. Can be a Base64 encoded image. Must be smaller than 100KB. Please compress and crop to a square before passing in."
@@ -10038,9 +9840,6 @@
                         "string",
                         "null"
                       ],
-                      "enum": [
-                        null
-                      ],
                       "example": "https://example.com/image.jpg",
                       "description": "URL of the profile image for team. Can be a Base64 encoded image. Must be smaller than 100KB. Please compress and crop to a square before passing in."
                     },
@@ -10166,9 +9965,6 @@
                       "string",
                       "null"
                     ],
-                    "enum": [
-                      null
-                    ],
                     "example": "https://example.com/image.jpg",
                     "description": "URL of the profile image for team. Can be a Base64 encoded image. Must be smaller than 100KB. Please compress and crop to a square before passing in."
                   },
@@ -10242,9 +10038,6 @@
                         "string",
                         "null"
                       ],
-                      "enum": [
-                        null
-                      ],
                       "example": "https://example.com/image.jpg",
                       "description": "URL of the profile image for team. Can be a Base64 encoded image. Must be smaller than 100KB. Please compress and crop to a square before passing in."
                     },
@@ -10311,9 +10104,6 @@
                       "type": [
                         "string",
                         "null"
-                      ],
-                      "enum": [
-                        null
                       ]
                     },
                     "require_sso": {
@@ -10402,9 +10192,6 @@
                     "type": [
                       "string",
                       "null"
-                    ],
-                    "enum": [
-                      null
                     ]
                   },
                   "require_sso": {
@@ -10449,9 +10236,6 @@
                       "type": [
                         "string",
                         "null"
-                      ],
-                      "enum": [
-                        null
                       ]
                     },
                     "require_sso": {
@@ -10553,9 +10337,6 @@
                       "type": [
                         "string",
                         "null"
-                      ],
-                      "enum": [
-                        null
                       ]
                     },
                     "sso_verified": {
@@ -10633,9 +10414,6 @@
                       "type": [
                         "string",
                         "null"
-                      ],
-                      "enum": [
-                        null
                       ]
                     }
                   },
@@ -10873,9 +10651,6 @@
                               "string",
                               "null"
                             ],
-                            "enum": [
-                              null
-                            ],
                             "example": "johndoe@example.com",
                             "description": "Primary email"
                           },
@@ -10893,9 +10668,6 @@
                             "type": [
                               "string",
                               "null"
-                            ],
-                            "enum": [
-                              null
                             ],
                             "example": "John Doe",
                             "description": "Human-readable user display name. This is not a unique identifier."
@@ -10936,9 +10708,6 @@
                                   "string",
                                   "null"
                                 ],
-                                "enum": [
-                                  null
-                                ],
                                 "example": "https://example.com/image.jpg",
                                 "description": "URL of the profile image for team. Can be a Base64 encoded image. Must be smaller than 100KB. Please compress and crop to a square before passing in."
                               },
@@ -10974,9 +10743,6 @@
                               "string",
                               "null"
                             ],
-                            "enum": [
-                              null
-                            ],
                             "example": "team-id",
                             "description": "ID of the team currently selected by the user"
                           },
@@ -10984,9 +10750,6 @@
                             "type": [
                               "string",
                               "null"
-                            ],
-                            "enum": [
-                              null
                             ],
                             "example": "https://example.com/image.jpg",
                             "description": "URL of the profile image for user. Can be a Base64 encoded image. Must be smaller than 100KB. Please compress and crop to a square before passing in."
@@ -11070,9 +10833,6 @@
                               "string",
                               "null"
                             ],
-                            "enum": [
-                              null
-                            ],
                             "example": null,
                             "description": "Public reason shown to the user explaining why they are restricted. Optional."
                           },
@@ -11081,9 +10841,6 @@
                               "string",
                               "null"
                             ],
-                            "enum": [
-                              null
-                            ],
                             "example": null,
                             "description": "Private details about the restriction (e.g., which sign-up rule triggered). Only visible to server access and above."
                           },
@@ -11091,9 +10848,6 @@
                             "type": [
                               "string",
                               "null"
-                            ],
-                            "enum": [
-                              null
                             ],
                             "example": "US",
                             "description": "Best-effort ISO country code captured at sign-up time from request geo headers."
@@ -11150,9 +10904,6 @@
                             "string",
                             "null"
                           ],
-                          "enum": [
-                            null
-                          ],
                           "example": "b3d396b8-c574-4c80-97b3-50031675ceb2",
                           "description": "The cursor to fetch the next page of results. null if there is no next page."
                         }
@@ -11188,9 +10939,6 @@
                       "string",
                       "null"
                     ],
-                    "enum": [
-                      null
-                    ],
                     "example": "John Doe",
                     "description": "Human-readable user display name. This is not a unique identifier."
                   },
@@ -11198,9 +10946,6 @@
                     "type": [
                       "string",
                       "null"
-                    ],
-                    "enum": [
-                      null
                     ],
                     "example": "https://example.com/image.jpg",
                     "description": "URL of the profile image for user. Can be a Base64 encoded image. Must be smaller than 100KB. Please compress and crop to a square before passing in."
@@ -11240,9 +10985,6 @@
                       "string",
                       "null"
                     ],
-                    "enum": [
-                      null
-                    ],
                     "example": "johndoe@example.com",
                     "description": "Primary email"
                   },
@@ -11261,9 +11003,6 @@
                       "string",
                       "null"
                     ],
-                    "enum": [
-                      null
-                    ],
                     "example": "my-new-password",
                     "description": "Sets the user's password. Doing so revokes all current sessions."
                   },
@@ -11275,9 +11014,6 @@
                     "type": [
                       "string",
                       "null"
-                    ],
-                    "enum": [
-                      null
                     ],
                     "example": "dG90cC1zZWNyZXQ=",
                     "description": "Enables 2FA and sets a TOTP secret for the user. Set to null to disable 2FA."
@@ -11292,9 +11028,6 @@
                       "string",
                       "null"
                     ],
-                    "enum": [
-                      null
-                    ],
                     "example": null,
                     "description": "Public reason shown to the user explaining why they are restricted. Optional."
                   },
@@ -11303,9 +11036,6 @@
                       "string",
                       "null"
                     ],
-                    "enum": [
-                      null
-                    ],
                     "example": null,
                     "description": "Private details about the restriction (e.g., which sign-up rule triggered). Only visible to server access and above."
                   },
@@ -11313,9 +11043,6 @@
                     "type": [
                       "string",
                       "null"
-                    ],
-                    "enum": [
-                      null
                     ],
                     "example": "US",
                     "description": "Best-effort ISO country code captured at sign-up time from request geo headers."
@@ -11392,9 +11119,6 @@
                         "string",
                         "null"
                       ],
-                      "enum": [
-                        null
-                      ],
                       "example": "johndoe@example.com",
                       "description": "Primary email"
                     },
@@ -11412,9 +11136,6 @@
                       "type": [
                         "string",
                         "null"
-                      ],
-                      "enum": [
-                        null
                       ],
                       "example": "John Doe",
                       "description": "Human-readable user display name. This is not a unique identifier."
@@ -11455,9 +11176,6 @@
                             "string",
                             "null"
                           ],
-                          "enum": [
-                            null
-                          ],
                           "example": "https://example.com/image.jpg",
                           "description": "URL of the profile image for team. Can be a Base64 encoded image. Must be smaller than 100KB. Please compress and crop to a square before passing in."
                         },
@@ -11493,9 +11211,6 @@
                         "string",
                         "null"
                       ],
-                      "enum": [
-                        null
-                      ],
                       "example": "team-id",
                       "description": "ID of the team currently selected by the user"
                     },
@@ -11503,9 +11218,6 @@
                       "type": [
                         "string",
                         "null"
-                      ],
-                      "enum": [
-                        null
                       ],
                       "example": "https://example.com/image.jpg",
                       "description": "URL of the profile image for user. Can be a Base64 encoded image. Must be smaller than 100KB. Please compress and crop to a square before passing in."
@@ -11589,9 +11301,6 @@
                         "string",
                         "null"
                       ],
-                      "enum": [
-                        null
-                      ],
                       "example": null,
                       "description": "Public reason shown to the user explaining why they are restricted. Optional."
                     },
@@ -11600,9 +11309,6 @@
                         "string",
                         "null"
                       ],
-                      "enum": [
-                        null
-                      ],
                       "example": null,
                       "description": "Private details about the restriction (e.g., which sign-up rule triggered). Only visible to server access and above."
                     },
@@ -11610,9 +11316,6 @@
                       "type": [
                         "string",
                         "null"
-                      ],
-                      "enum": [
-                        null
                       ],
                       "example": "US",
                       "description": "Best-effort ISO country code captured at sign-up time from request geo headers."
@@ -11693,9 +11396,6 @@
                         "string",
                         "null"
                       ],
-                      "enum": [
-                        null
-                      ],
                       "example": "johndoe@example.com",
                       "description": "Primary email"
                     },
@@ -11713,9 +11413,6 @@
                       "type": [
                         "string",
                         "null"
-                      ],
-                      "enum": [
-                        null
                       ],
                       "example": "John Doe",
                       "description": "Human-readable user display name. This is not a unique identifier."
@@ -11756,9 +11453,6 @@
                             "string",
                             "null"
                           ],
-                          "enum": [
-                            null
-                          ],
                           "example": "https://example.com/image.jpg",
                           "description": "URL of the profile image for team. Can be a Base64 encoded image. Must be smaller than 100KB. Please compress and crop to a square before passing in."
                         },
@@ -11794,9 +11488,6 @@
                         "string",
                         "null"
                       ],
-                      "enum": [
-                        null
-                      ],
                       "example": "team-id",
                       "description": "ID of the team currently selected by the user"
                     },
@@ -11804,9 +11495,6 @@
                       "type": [
                         "string",
                         "null"
-                      ],
-                      "enum": [
-                        null
                       ],
                       "example": "https://example.com/image.jpg",
                       "description": "URL of the profile image for user. Can be a Base64 encoded image. Must be smaller than 100KB. Please compress and crop to a square before passing in."
@@ -11890,9 +11578,6 @@
                         "string",
                         "null"
                       ],
-                      "enum": [
-                        null
-                      ],
                       "example": null,
                       "description": "Public reason shown to the user explaining why they are restricted. Optional."
                     },
@@ -11901,9 +11586,6 @@
                         "string",
                         "null"
                       ],
-                      "enum": [
-                        null
-                      ],
                       "example": null,
                       "description": "Private details about the restriction (e.g., which sign-up rule triggered). Only visible to server access and above."
                     },
@@ -11911,9 +11593,6 @@
                       "type": [
                         "string",
                         "null"
-                      ],
-                      "enum": [
-                        null
                       ],
                       "example": "US",
                       "description": "Best-effort ISO country code captured at sign-up time from request geo headers."
@@ -12013,9 +11692,6 @@
                       "string",
                       "null"
                     ],
-                    "enum": [
-                      null
-                    ],
                     "example": "John Doe",
                     "description": "Human-readable user display name. This is not a unique identifier."
                   },
@@ -12023,9 +11699,6 @@
                     "type": [
                       "string",
                       "null"
-                    ],
-                    "enum": [
-                      null
                     ],
                     "example": "https://example.com/image.jpg",
                     "description": "URL of the profile image for user. Can be a Base64 encoded image. Must be smaller than 100KB. Please compress and crop to a square before passing in."
@@ -12065,9 +11738,6 @@
                       "string",
                       "null"
                     ],
-                    "enum": [
-                      null
-                    ],
                     "example": "johndoe@example.com",
                     "description": "Primary email"
                   },
@@ -12086,9 +11756,6 @@
                       "string",
                       "null"
                     ],
-                    "enum": [
-                      null
-                    ],
                     "example": "my-new-password",
                     "description": "Sets the user's password. Doing so revokes all current sessions."
                   },
@@ -12101,9 +11768,6 @@
                       "string",
                       "null"
                     ],
-                    "enum": [
-                      null
-                    ],
                     "example": "dG90cC1zZWNyZXQ=",
                     "description": "Enables 2FA and sets a TOTP secret for the user. Set to null to disable 2FA."
                   },
@@ -12111,9 +11775,6 @@
                     "type": [
                       "string",
                       "null"
-                    ],
-                    "enum": [
-                      null
                     ],
                     "example": "team-id",
                     "description": "ID of the team currently selected by the user"
@@ -12131,9 +11792,6 @@
                       "string",
                       "null"
                     ],
-                    "enum": [
-                      null
-                    ],
                     "example": null,
                     "description": "Public reason shown to the user explaining why they are restricted. Optional."
                   },
@@ -12142,9 +11800,6 @@
                       "string",
                       "null"
                     ],
-                    "enum": [
-                      null
-                    ],
                     "example": null,
                     "description": "Private details about the restriction (e.g., which sign-up rule triggered). Only visible to server access and above."
                   },
@@ -12152,9 +11807,6 @@
                     "type": [
                       "string",
                       "null"
-                    ],
-                    "enum": [
-                      null
                     ],
                     "example": "US",
                     "description": "Best-effort ISO country code captured at sign-up time from request geo headers."
@@ -12232,9 +11884,6 @@
                         "string",
                         "null"
                       ],
-                      "enum": [
-                        null
-                      ],
                       "example": "johndoe@example.com",
                       "description": "Primary email"
                     },
@@ -12252,9 +11901,6 @@
                       "type": [
                         "string",
                         "null"
-                      ],
-                      "enum": [
-                        null
                       ],
                       "example": "John Doe",
                       "description": "Human-readable user display name. This is not a unique identifier."
@@ -12295,9 +11941,6 @@
                             "string",
                             "null"
                           ],
-                          "enum": [
-                            null
-                          ],
                           "example": "https://example.com/image.jpg",
                           "description": "URL of the profile image for team. Can be a Base64 encoded image. Must be smaller than 100KB. Please compress and crop to a square before passing in."
                         },
@@ -12333,9 +11976,6 @@
                         "string",
                         "null"
                       ],
-                      "enum": [
-                        null
-                      ],
                       "example": "team-id",
                       "description": "ID of the team currently selected by the user"
                     },
@@ -12343,9 +11983,6 @@
                       "type": [
                         "string",
                         "null"
-                      ],
-                      "enum": [
-                        null
                       ],
                       "example": "https://example.com/image.jpg",
                       "description": "URL of the profile image for user. Can be a Base64 encoded image. Must be smaller than 100KB. Please compress and crop to a square before passing in."
@@ -12429,9 +12066,6 @@
                         "string",
                         "null"
                       ],
-                      "enum": [
-                        null
-                      ],
                       "example": null,
                       "description": "Public reason shown to the user explaining why they are restricted. Optional."
                     },
@@ -12440,9 +12074,6 @@
                         "string",
                         "null"
                       ],
-                      "enum": [
-                        null
-                      ],
                       "example": null,
                       "description": "Private details about the restriction (e.g., which sign-up rule triggered). Only visible to server access and above."
                     },
@@ -12450,9 +12081,6 @@
                       "type": [
                         "string",
                         "null"
-                      ],
-                      "enum": [
-                        null
                       ],
                       "example": "US",
                       "description": "Best-effort ISO country code captured at sign-up time from request geo headers."
@@ -12545,9 +12173,6 @@
                         "string",
                         "null"
                       ],
-                      "enum": [
-                        null
-                      ],
                       "example": "johndoe@example.com",
                       "description": "Primary email"
                     },
@@ -12565,9 +12190,6 @@
                       "type": [
                         "string",
                         "null"
-                      ],
-                      "enum": [
-                        null
                       ],
                       "example": "John Doe",
                       "description": "Human-readable user display name. This is not a unique identifier."
@@ -12608,9 +12230,6 @@
                             "string",
                             "null"
                           ],
-                          "enum": [
-                            null
-                          ],
                           "example": "https://example.com/image.jpg",
                           "description": "URL of the profile image for team. Can be a Base64 encoded image. Must be smaller than 100KB. Please compress and crop to a square before passing in."
                         },
@@ -12646,9 +12265,6 @@
                         "string",
                         "null"
                       ],
-                      "enum": [
-                        null
-                      ],
                       "example": "team-id",
                       "description": "ID of the team currently selected by the user"
                     },
@@ -12656,9 +12272,6 @@
                       "type": [
                         "string",
                         "null"
-                      ],
-                      "enum": [
-                        null
                       ],
                       "example": "https://example.com/image.jpg",
                       "description": "URL of the profile image for user. Can be a Base64 encoded image. Must be smaller than 100KB. Please compress and crop to a square before passing in."
@@ -12742,9 +12355,6 @@
                         "string",
                         "null"
                       ],
-                      "enum": [
-                        null
-                      ],
                       "example": null,
                       "description": "Public reason shown to the user explaining why they are restricted. Optional."
                     },
@@ -12753,9 +12363,6 @@
                         "string",
                         "null"
                       ],
-                      "enum": [
-                        null
-                      ],
                       "example": null,
                       "description": "Private details about the restriction (e.g., which sign-up rule triggered). Only visible to server access and above."
                     },
@@ -12763,9 +12370,6 @@
                       "type": [
                         "string",
                         "null"
-                      ],
-                      "enum": [
-                        null
                       ],
                       "example": "US",
                       "description": "Best-effort ISO country code captured at sign-up time from request geo headers."
@@ -12889,9 +12493,6 @@
                       "string",
                       "null"
                     ],
-                    "enum": [
-                      null
-                    ],
                     "example": "John Doe",
                     "description": "Human-readable user display name. This is not a unique identifier."
                   },
@@ -12899,9 +12500,6 @@
                     "type": [
                       "string",
                       "null"
-                    ],
-                    "enum": [
-                      null
                     ],
                     "example": "https://example.com/image.jpg",
                     "description": "URL of the profile image for user. Can be a Base64 encoded image. Must be smaller than 100KB. Please compress and crop to a square before passing in."
@@ -12941,9 +12539,6 @@
                       "string",
                       "null"
                     ],
-                    "enum": [
-                      null
-                    ],
                     "example": "johndoe@example.com",
                     "description": "Primary email"
                   },
@@ -12962,9 +12557,6 @@
                       "string",
                       "null"
                     ],
-                    "enum": [
-                      null
-                    ],
                     "example": "my-new-password",
                     "description": "Sets the user's password. Doing so revokes all current sessions."
                   },
@@ -12977,9 +12569,6 @@
                       "string",
                       "null"
                     ],
-                    "enum": [
-                      null
-                    ],
                     "example": "dG90cC1zZWNyZXQ=",
                     "description": "Enables 2FA and sets a TOTP secret for the user. Set to null to disable 2FA."
                   },
@@ -12987,9 +12576,6 @@
                     "type": [
                       "string",
                       "null"
-                    ],
-                    "enum": [
-                      null
                     ],
                     "example": "team-id",
                     "description": "ID of the team currently selected by the user"
@@ -13007,9 +12593,6 @@
                       "string",
                       "null"
                     ],
-                    "enum": [
-                      null
-                    ],
                     "example": null,
                     "description": "Public reason shown to the user explaining why they are restricted. Optional."
                   },
@@ -13018,9 +12601,6 @@
                       "string",
                       "null"
                     ],
-                    "enum": [
-                      null
-                    ],
                     "example": null,
                     "description": "Private details about the restriction (e.g., which sign-up rule triggered). Only visible to server access and above."
                   },
@@ -13028,9 +12608,6 @@
                     "type": [
                       "string",
                       "null"
-                    ],
-                    "enum": [
-                      null
                     ],
                     "example": "US",
                     "description": "Best-effort ISO country code captured at sign-up time from request geo headers."
@@ -13108,9 +12685,6 @@
                         "string",
                         "null"
                       ],
-                      "enum": [
-                        null
-                      ],
                       "example": "johndoe@example.com",
                       "description": "Primary email"
                     },
@@ -13128,9 +12702,6 @@
                       "type": [
                         "string",
                         "null"
-                      ],
-                      "enum": [
-                        null
                       ],
                       "example": "John Doe",
                       "description": "Human-readable user display name. This is not a unique identifier."
@@ -13171,9 +12742,6 @@
                             "string",
                             "null"
                           ],
-                          "enum": [
-                            null
-                          ],
                           "example": "https://example.com/image.jpg",
                           "description": "URL of the profile image for team. Can be a Base64 encoded image. Must be smaller than 100KB. Please compress and crop to a square before passing in."
                         },
@@ -13209,9 +12777,6 @@
                         "string",
                         "null"
                       ],
-                      "enum": [
-                        null
-                      ],
                       "example": "team-id",
                       "description": "ID of the team currently selected by the user"
                     },
@@ -13219,9 +12784,6 @@
                       "type": [
                         "string",
                         "null"
-                      ],
-                      "enum": [
-                        null
                       ],
                       "example": "https://example.com/image.jpg",
                       "description": "URL of the profile image for user. Can be a Base64 encoded image. Must be smaller than 100KB. Please compress and crop to a square before passing in."
@@ -13305,9 +12867,6 @@
                         "string",
                         "null"
                       ],
-                      "enum": [
-                        null
-                      ],
                       "example": null,
                       "description": "Public reason shown to the user explaining why they are restricted. Optional."
                     },
@@ -13316,9 +12875,6 @@
                         "string",
                         "null"
                       ],
-                      "enum": [
-                        null
-                      ],
                       "example": null,
                       "description": "Private details about the restriction (e.g., which sign-up rule triggered). Only visible to server access and above."
                     },
@@ -13326,9 +12882,6 @@
                       "type": [
                         "string",
                         "null"
-                      ],
-                      "enum": [
-                        null
                       ],
                       "example": "US",
                       "description": "Best-effort ISO country code captured at sign-up time from request geo headers."
