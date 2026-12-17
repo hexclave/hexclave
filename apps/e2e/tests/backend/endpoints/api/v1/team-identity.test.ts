@@ -25,11 +25,23 @@ it('authorizes the provider assignment separately from team administration and p
   expect((await niceBackendFetch(path, { accessType: 'server', method: 'PUT', body: policy })).body).toMatchObject({ ...policy, provider_changed: false });
   expect((await niceBackendFetch(lookup, { accessType: 'client' })).body).toEqual({ provider: { id: 'work', display_name: 'Example Identity' } });
   expect((await niceBackendFetch(`/api/v1/teams/${other}/identity`, { accessType: 'server', method: 'PUT', body: policy })).status).toBe(409);
-  await Project.updateConfig({ 'auth.oauth.providers.work': { ...provider, issuerUrl: 'https://second.example.com' } });
+  expect((await niceBackendFetch(`${path}/scim-token`, { accessType: 'server', method: 'POST' })).status).toBe(200);
+  const replacement = { ...provider, issuerUrl: 'https://second.example.com' };
+  await Project.updateConfig({ 'auth.oauth.providers.work': replacement });
   expect((await niceBackendFetch(lookup, { accessType: 'client' })).body).toEqual({ provider: null });
-  expect((await niceBackendFetch(path, { accessType: 'server' })).body.provider_changed).toBe(true);
+  const reviewed = (await niceBackendFetch(path, { accessType: 'server' })).body;
+  expect(reviewed.provider_changed).toBe(true);
+  expect(reviewed.provider_review).toEqual({ issuer_url: replacement.issuerUrl, client_id: replacement.clientId, fingerprint: expect.stringMatching(/^[a-f0-9]{64}$/) });
   expect((await niceBackendFetch(path, { accessType: 'server', method: 'PUT', body: policy })).status).toBe(409);
-  expect((await niceBackendFetch(path, { accessType: 'server', method: 'PUT', body: { ...policy, confirm_provider_change: true } })).body.provider_changed).toBe(false);
+  const confirm = { ...policy, auto_join: false, confirm_provider_change: true };
+  expect((await niceBackendFetch(path, { accessType: 'server', method: 'PUT', body: confirm })).status).toBe(409);
+  await Project.updateConfig({ 'auth.oauth.providers.work': { ...replacement, clientId: 'another-client' } });
+  const approve = (fingerprint: string) => niceBackendFetch(path, { accessType: 'server', method: 'PUT', body: { ...confirm, expected_provider_fingerprint: fingerprint } });
+  expect((await approve(reviewed.provider_review.fingerprint)).status).toBe(409);
+  const latest = (await niceBackendFetch(path, { accessType: 'server' })).body;
+  expect(latest).toMatchObject({ provider_changed: true, scim_enabled: true, provider_review: { client_id: 'another-client' } });
+  expect((await approve(latest.provider_review.fingerprint)).body).toMatchObject({ provider_changed: false, provider_review: null, scim_enabled: false });
+  expect((await approve(reviewed.provider_review.fingerprint)).status).toBe(409);
 });
 
 it('locks only the managed team for non-SSO sessions, including existing sessions and selected team metadata', async ({ expect }) => {

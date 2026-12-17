@@ -1,8 +1,9 @@
 import { getPrismaClientForTenancy } from '@/prisma-client';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { completeTeamSso, getOidcFingerprint, withScimDirectory } from './team-identity';
-import { checkInvitationAcceptance, ensureManualEnrollmentAllowed, getTeamIdentityAccess, inaccessibleTeamIds, memberCredentialVersion } from './team-identity-access';
+import { checkInvitationAcceptance, ensureManualEnrollmentAllowed, getTeamIdentityAccess, inaccessibleTeamIds, isMemberCredentialRevoked, memberCredentialVersion } from './team-identity-access';
 import { matchesDirectoryUser } from './team-identity-policy';
+import { teamIdentitySettings } from './team-identity-settings';
 import { getSoleTenancyFromProjectBranch } from './tenancies';
 
 const projectUserId = 'member';
@@ -13,6 +14,7 @@ const record = { id: 'directory-user', active: true, userName: 'employee@example
 const provider = { type: 'custom_oidc', isShared: false, allowSignIn: true, issuerUrl: 'https://example.org', clientId: 'client', clientSecret: 'secret' };
 const tenancy = { id: 'tenant', project: { id: 'project' }, config: { onboarding: { requireEmailVerification: false }, auth: { oauth: { providers: { work: provider } } } } };
 const tx = {
+  team: { update: vi.fn() },
   teamIdentity: { findUnique: vi.fn(), findMany: vi.fn(), findFirst: vi.fn() },
   teamIdentityGrant: { upsert: vi.fn(), findMany: vi.fn() },
   teamDirectoryUser: { findUnique: vi.fn(), findMany: vi.fn(), update: vi.fn() },
@@ -30,7 +32,7 @@ vi.mock('@/prisma-client', () => ({
 vi.mock('./tenancies', () => ({ getSoleTenancyFromProjectBranch: async () => tenancy }));
 vi.mock('./external-db-sync', () => ({ withExternalDbSyncUpdate: (data: object) => data }));
 vi.mock('./permissions', () => ({ grantTeamPermission: (...args: unknown[]) => grant(...args), listPermissionDefinitionsFromConfig: () => [{ id: 'reader' }] }));
-vi.mock('./request-checks', () => ({ lockTeamForUpdate: vi.fn() }));
+vi.mock('./request-checks', () => ({ lockTeamForUpdate: vi.fn(), ensureTeamExists: vi.fn() }));
 vi.mock('./workflows/events', () => ({ enqueueWorkflowEvent: vi.fn() }));
 vi.mock('./webhooks', () => ({ sendTeamMembershipCreatedWebhook: (...args: unknown[]) => created(...args), sendTeamPermissionCreatedWebhook: vi.fn() }));
 vi.mock('@/utils/background-tasks', () => ({ runAsynchronouslyAndWaitUntil: vi.fn() }));
@@ -52,6 +54,19 @@ beforeEach(() => {
   tx.projectUserRefreshToken.findUnique.mockResolvedValue({ projectUserId, isImpersonation: false });
   tx.teamDirectoryUser.findMany.mockResolvedValue([]);
   tx.teamDirectoryUser.findUnique.mockResolvedValue(record);
+});
+
+it('rejects stale and missing provider confirmations before revoking credentials', async () => {
+  const { session, policy } = await fixture();
+  const auth = { tenancy: session.tenancy, project: session.tenancy.project, branchId: 'main', type: 'admin' } as const;
+  tx.teamIdentity.findUnique.mockResolvedValue({ ...policy, providerFingerprint: 'previous' });
+  const settings = await teamIdentitySettings(auth, teamId, 'https://api.example.org');
+  expect(settings.provider_review).toEqual({ issuer_url: provider.issuerUrl, client_id: provider.clientId, fingerprint: policy.providerFingerprint });
+  const update = { provider_id: 'work', auto_join: false, require_sso: true, default_permission_ids: [], confirm_provider_change: true };
+  for (const expected_provider_fingerprint of [undefined, 'stale']) {
+    await expect(teamIdentitySettings(auth, teamId, 'https://api.example.org', { ...update, expected_provider_fingerprint })).rejects.toThrow(/Refresh team identity settings/);
+  }
+  expect(tx.team.update).not.toHaveBeenCalled();
 });
 
 it('binds a staged employee on verified sign-in, grants defaults once and notifies after commit', async () => {
@@ -146,15 +161,21 @@ it('binds external credentials to active directory membership and the team revoc
   tx.teamMember.findUnique.mockResolvedValue({ membershipId: 'first', team });
   const version = await check();
   expect(version).toMatch(/^[a-f0-9]{64}$/);
+  if (!version) throw new Error('Expected a membership version');
+  const revoked = () => isMemberCredentialRevoked(session.tenancy, teamId, projectUserId, version);
   expect(await check()).toBe(version);
   tx.teamMember.findUnique.mockResolvedValue({ membershipId: 'second', team });
   expect(await check()).not.toBe(version);
+  expect(await revoked()).toBe(true);
   tx.teamMember.findUnique.mockResolvedValue({ membershipId: 'first', team: { ...team, credentialEpoch: 'changed' } });
   expect(await check()).not.toBe(version);
   for (const invalid of [{ ...identity, directoryUsers: [] }, { ...identity, providerFingerprint: 'changed' }]) {
     tx.teamMember.findUnique.mockResolvedValue({ membershipId: 'first', team: { ...team, identity: invalid } });
     expect(await check()).toBeNull();
+    expect(await revoked()).toBe(false);
   }
+  tx.teamMember.findUnique.mockResolvedValue(null);
+  expect(await revoked()).toBe(true);
 });
 
 it('checks the current enrollment policy even for invitations sent before SSO was required', async () => {

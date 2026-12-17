@@ -73,10 +73,14 @@ export function replacementFields(body: unknown, defaultActive = true): UserFiel
   };
 }
 
-function applyAttribute(fields: UserFields, path: string, value: unknown, remove: boolean) {
+function userAttribute(path: string) {
   const prefix = `${userSchema.toLowerCase()}:`;
   const name = path.toLowerCase();
-  switch (name.startsWith(prefix) ? name.slice(prefix.length) : name) {
+  return name.startsWith(prefix) ? name.slice(prefix.length) : name;
+}
+
+function applyAttribute(fields: UserFields, path: string, value: unknown, remove: boolean) {
+  switch (userAttribute(path)) {
     case "username": {
       if (remove) throw new ScimError(400, "Cannot remove userName.", "mutability");
       fields.userName = userName(value);
@@ -140,7 +144,7 @@ function userFilter(filter: string | null) {
   if (filter.length > 4096) throw invalidFilter;
   const match = /^(\S+)\s+eq\s+(.+)$/i.exec(filter.trim());
   if (match == null) throw invalidFilter;
-  const name = match[1].toLowerCase();
+  const name = userAttribute(match[1]);
   let value: unknown;
   try {
     value = JSON.parse(match[2]);

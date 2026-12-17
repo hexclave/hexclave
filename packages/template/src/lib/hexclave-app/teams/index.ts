@@ -119,7 +119,7 @@ export type ServerTeamUser = ServerUser & {
 export type ServerTeam = {
   /** For server-managed credentials only. Does not verify session SSO or grant permissions. */
   checkMemberAccess(options: { userId: string, membershipVersion?: string }): Promise<
-    { allowed: true, membershipVersion: string } | { allowed: false, membershipVersion: null }
+    { allowed: true, membershipVersion: string, revoked: false } | { allowed: false, membershipVersion: null, revoked: boolean }
   >,
   createdAt: Date,
   serverMetadata: any,

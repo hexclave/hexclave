@@ -15,6 +15,7 @@ import type { PrismaTransaction } from './types';
 export type IdentitySettings = {
   provider_id: string | null,
   confirm_provider_change?: boolean,
+  expected_provider_fingerprint?: string,
   auto_join: boolean,
   require_sso: boolean,
   default_permission_ids: string[],
@@ -64,8 +65,11 @@ export async function teamIdentitySettings(auth: SmartRequestAuth, teamId: strin
       if (auth.type === 'client' && changed) {
         throw new StatusError(StatusError.Forbidden, 'A project administrator must assign the team’s identity provider.');
       }
-      if (changed && current?.providerId === providerId && !update.confirm_provider_change) {
-        throw new StatusError(StatusError.Conflict, 'The OIDC issuer or client ID changed. Confirm the new provider before reconnecting.');
+      const reapproval = changed && current?.providerId === providerId;
+      if (reapproval || update.confirm_provider_change || update.expected_provider_fingerprint != null) {
+        if (!reapproval || !update.confirm_provider_change || fingerprint == null || update.expected_provider_fingerprint !== fingerprint) {
+          throw new StatusError(StatusError.Conflict, 'Refresh team identity settings and confirm the current OIDC issuer and client ID before reconnecting.');
+        }
       }
       if (providerId == null) {
         if (update.require_sso || update.auto_join || update.default_permission_ids.length > 0) {
@@ -106,10 +110,15 @@ export async function teamIdentitySettings(auth: SmartRequestAuth, teamId: strin
       }
     }
     const result = update ? await tx.teamIdentity.findUnique({ where }) : current;
+    const fingerprint = result == null ? null : getOidcFingerprint(tenancy, result.providerId);
+    const providerChanged = result != null && fingerprint !== result.providerFingerprint;
+    const provider = auth.type !== 'client' && providerChanged ? getOrUndefined(tenancy.config.auth.oauth.providers, result.providerId) : null;
     const ids = auth.type === 'client' ? (result ? [result.providerId] : []) : Object.keys(tenancy.config.auth.oauth.providers);
     return {
       provider_id: result?.providerId ?? null,
-      provider_changed: result != null && getOidcFingerprint(tenancy, result.providerId) !== result.providerFingerprint,
+      provider_changed: providerChanged,
+      provider_review: fingerprint != null && provider?.type === 'custom_oidc' && !provider.isShared && provider.issuerUrl && provider.clientId
+        ? { issuer_url: provider.issuerUrl, client_id: provider.clientId, fingerprint } : null,
       auto_join: result?.autoJoin ?? false,
       require_sso: result?.requireSso ?? false,
       default_permission_ids: result?.defaultPermissionIds ?? [],

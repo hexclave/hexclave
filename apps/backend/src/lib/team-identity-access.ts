@@ -127,8 +127,23 @@ export async function memberCredentialVersion(tenancy: Tenancy, teamId: string, 
   const policy = member.team.identity;
   if (policy && (getOidcFingerprint(tenancy, policy.providerId) !== policy.providerFingerprint ||
     (policy.scimTokenHash != null && policy.directoryUsers.length === 0))) return null;
+  return credentialVersion(tenancy.id, teamId, projectUserId, member);
+}
+
+// A negative access check may reflect a temporary restriction. Only the durable
+// membership ID and revocation epoch can establish that a stored key is obsolete.
+export async function isMemberCredentialRevoked(tenancy: Tenancy, teamId: string, projectUserId: string, version: string) {
+  const db = (await getPrismaClientForTenancy(tenancy)).$primary();
+  const member = await db.teamMember.findUnique({
+    where: { tenancyId_projectUserId_teamId: { tenancyId: tenancy.id, projectUserId, teamId } },
+    select: { membershipId: true, team: { select: { credentialEpoch: true } } },
+  });
+  return !member || credentialVersion(tenancy.id, teamId, projectUserId, member) !== version;
+}
+
+function credentialVersion(tenancyId: string, teamId: string, projectUserId: string, member: { membershipId: string, team: { credentialEpoch: string | null } }) {
   return createHash('sha256').update(JSON.stringify([
-    tenancy.id, teamId, projectUserId, member.membershipId, member.team.credentialEpoch,
+    tenancyId, teamId, projectUserId, member.membershipId, member.team.credentialEpoch,
   ])).digest('hex');
 }
 

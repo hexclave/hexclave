@@ -56,7 +56,6 @@ function TeamIdentitySection({ team, access, onIssue }: {
 }) {
   const { t } = useTranslation();
   const user = useUser({ or: "redirect" });
-  const [loadIdentity] = useState(() => team.getIdentity);
   const canUpdate = user.usePermission(team, "$update_team");
   const canRemove = user.usePermission(team, "$remove_members");
   if (!canUpdate || !canRemove) {
@@ -70,29 +69,30 @@ function TeamIdentitySection({ team, access, onIssue }: {
       <Typography variant="secondary" type="label">{t("Ask a project administrator to assign an OpenID Connect provider before setting up team SSO and SCIM.")}</Typography>
     </Section>;
   }
-  return <IdentityResource load={loadIdentity} loading={t("Loading authentication settings…")} error={t("Could not load authentication settings.")}>
-    {identity => {
+  return <IdentityResource keepPreviousWhileRefreshing load={team.getIdentity} loading={t("Loading authentication settings…")} error={t("Could not load authentication settings.")}>
+    {(identity, refreshing, setIdentity) => {
       const provider = identity.availableProviders.find(item => item.id === identity.providerId);
       if (identity.providerChanged || !provider || provider.id !== access.providerId) {
         return <Section title={title}>
           <Typography role="alert" variant="destructive">{t("The identity provider has changed. Reload this page or ask a project administrator to check the assignment.")}</Typography>
         </Section>;
       }
-      return <IdentitySettings team={team} initial={identity} provider={provider} verified={access.ssoVerified} onIssue={onIssue} />;
+      return <IdentitySettings team={team} identity={identity} setIdentity={setIdentity} refreshing={refreshing} provider={provider} verified={access.ssoVerified} onIssue={onIssue} />;
     }}
   </IdentityResource>;
 }
 
-function IdentitySettings({ team, initial, provider, verified, onIssue }: {
+function IdentitySettings({ team, identity, setIdentity, refreshing, provider, verified, onIssue }: {
   team: Team,
-  initial: TeamIdentity,
+  identity: TeamIdentity,
+  setIdentity: (identity: TeamIdentity) => void,
+  refreshing: boolean,
   provider: { id: string, displayName: string },
   verified: boolean,
   onIssue: (details: TokenDetails) => void,
 }) {
   const { t } = useTranslation();
   const app = useStackApp();
-  const [identity, setIdentity] = useState(initial);
   const [editing, setEditing] = useState(false);
   const link = new URL(app[hexclaveAppInternalsSymbol].getUrls().signIn, window.location.origin);
   link.searchParams.set("sso_provider", provider.id);
@@ -109,25 +109,29 @@ function IdentitySettings({ team, initial, provider, verified, onIssue }: {
           <Typography variant="secondary" type="footnote">{t("Sign in through this provider before requiring SSO for everyone.")}</Typography>
           <TeamSignIn team={team} />
         </>}
-        <Button variant="secondary" onClick={() => setEditing(true)}>{t("Edit sign-in policy")}</Button>
+        <Button variant="secondary" disabled={refreshing} onClick={() => setEditing(true)}>{t("Edit sign-in policy")}</Button>
       </div>
-      {editing && <IdentityPolicyDialog team={team} identity={identity} verified={verified} onSave={setIdentity} onClose={() => setEditing(false)} />}
+      {editing && <IdentityPolicyDialog team={team} identity={identity} refreshing={refreshing} verified={verified} onSave={setIdentity} onClose={() => setEditing(false)} />}
     </Section>
     <ScimSection team={team} identity={identity} onIssue={onIssue} onDisable={() => setIdentity({ ...identity, scimEnabled: false, autoJoin: false })} />
   </>;
 }
 
-function IdentityPolicyDialog({ team, identity, verified, onSave, onClose }: {
+function IdentityPolicyDialog({ team, identity, refreshing, verified, onSave, onClose }: {
   team: Team,
   identity: TeamIdentity,
+  refreshing: boolean,
   verified: boolean,
   onSave: (identity: TeamIdentity) => void,
   onClose: () => void,
 }) {
   const { t } = useTranslation();
-  const [requireSso, setRequireSso] = useState(identity.requireSso);
-  const [autoJoin, setAutoJoin] = useState(!identity.scimEnabled && identity.autoJoin);
-  const [permissions, setPermissions] = useState(identity.defaultPermissionIds);
+  const [draftRequireSso, setRequireSso] = useState<boolean>();
+  const [draftAutoJoin, setAutoJoin] = useState<boolean>();
+  const [draftPermissions, setPermissions] = useState<string[]>();
+  const requireSso = draftRequireSso ?? identity.requireSso;
+  const autoJoin = !identity.scimEnabled && (draftAutoJoin ?? identity.autoJoin);
+  const permissions = draftPermissions ?? identity.defaultPermissionIds;
   const [failed, setFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const enabling = requireSso && !identity.requireSso;
@@ -136,7 +140,7 @@ function IdentityPolicyDialog({ team, identity, verified, onSave, onClose }: {
     confirmText={enabling ? t("Requiring SSO revokes all existing personal keys for this team. Members must sign in through the team provider to regain access.") : undefined}
     okButton={{
       label: t("Save policy"),
-      props: { disabled: saving || unavailable.length > 0 },
+      props: { disabled: saving || refreshing || unavailable.length > 0 },
       onClick: async () => {
         setFailed(false);
         setSaving(true);
@@ -166,7 +170,7 @@ function IdentityPolicyDialog({ team, identity, verified, onSave, onClose }: {
         <Typography type="footnote" variant="secondary">{t("Changes apply only to new members.")}</Typography>
         {identity.availablePermissionIds.length === 0 && unavailable.length === 0 && <Typography type="label">{t("No team permissions available.")}</Typography>}
         {[...identity.availablePermissionIds, ...unavailable].map(id => <Label key={id} className="flex items-center gap-2 break-all">
-          <Checkbox disabled={saving} checked={permissions.includes(id)} onCheckedChange={value => setPermissions(current => value === true ? [...current, id] : current.filter(item => item !== id))} />
+          <Checkbox disabled={saving} checked={permissions.includes(id)} onCheckedChange={value => setPermissions(value === true ? [...permissions, id] : permissions.filter(item => item !== id))} />
           {id}
         </Label>)}
         {unavailable.length > 0 && <Typography variant="destructive" type="label" className="break-all">{t("Uncheck permissions you cannot grant before saving: {ids}", { ids: unavailable.join(", ") })}</Typography>}

@@ -2,6 +2,7 @@ import { recordExternalDbSyncDeletion } from "@/lib/external-db-sync";
 import { logSignInAttemptInBackground } from "@/lib/compliance-events";
 import { validateRedirectUrl } from "@/lib/redirect-urls";
 import { getApiUrlForRequest } from "@/lib/request-api-url";
+import type { PrismaTransaction } from "@/lib/types";
 import { getSoleTenancyFromProjectBranch, getTenancy, Tenancy } from "@/lib/tenancies";
 import { globalPrismaClient } from "@/prisma-client";
 import { Prisma, VerificationCodeType } from "@/generated/prisma/client";
@@ -24,8 +25,8 @@ export async function claimVerificationCode(options: {
   branchId: string,
   type: VerificationCodeType,
   code: string,
-}): Promise<void> {
-  const claimResult = await globalPrismaClient.verificationCode.updateMany({
+}, tx: PrismaTransaction = globalPrismaClient): Promise<void> {
+  const claimResult = await tx.verificationCode.updateMany({
     where: {
       projectId: options.projectId,
       branchId: options.branchId,
@@ -130,6 +131,14 @@ export function createVerificationCodeHandler<
     user: UsersCrud["Admin"]["Read"] | undefined,
     handlerType: 'post' | 'check' | 'details',
   ): Promise<void>,
+  details?: DetailsResponse extends SmartResponse ? ((
+    tenancy: Tenancy,
+    method: Method,
+    data: Data,
+    body: RequestBody,
+    user: UsersCrud["Admin"]["Read"] | undefined
+  ) => Promise<DetailsResponse>) : undefined,
+} & ({
   handler(
     tenancy: Tenancy,
     method: Method,
@@ -144,14 +153,15 @@ export function createVerificationCodeHandler<
     // don't sign tokens can ignore it.
     apiUrl: string,
   ): Promise<Response>,
-  details?: DetailsResponse extends SmartResponse ? ((
+} | {
+  handlerWithClaim(
     tenancy: Tenancy,
     method: Method,
     data: Data,
-    body: RequestBody,
-    user: UsersCrud["Admin"]["Read"] | undefined
-  ) => Promise<DetailsResponse>) : undefined,
-}): VerificationCodeHandler<Data, SendCodeExtraOptions, SendCodeReturnType, DetailsResponse extends SmartResponse ? true : false, Method> {
+    user: UsersCrud["Admin"]["Read"] | undefined,
+    claim: (tx: PrismaTransaction) => Promise<void>,
+  ): Promise<Response>,
+})): VerificationCodeHandler<Data, SendCodeExtraOptions, SendCodeReturnType, DetailsResponse extends SmartResponse ? true : false, Method> {
   const createHandler = (handlerType: 'post' | 'check' | 'details') => createSmartRouteHandler({
     metadata: options.metadata?.[handlerType],
     request: yupObject({
@@ -256,16 +266,20 @@ export function createVerificationCodeHandler<
 
       switch (handlerType) {
         case 'post': {
+          const claim = (tx?: PrismaTransaction) => claimVerificationCode({
+            projectId: auth.project.id,
+            branchId: auth.branchId,
+            type: options.type,
+            code,
+          }, tx);
+          if ('handlerWithClaim' in options) {
+            return await options.handlerWithClaim(auth.tenancy, validatedMethod, validatedData, auth.user, claim);
+          }
           // Atomic claim — conditional WHERE closes the TOCTOU against the checks above.
           // claimVerificationCode throws VerificationCodeAlreadyUsed if the code was
           // claimed between the checks above and here; log that race as a used_otp failure.
           try {
-            await claimVerificationCode({
-              projectId: auth.project.id,
-              branchId: auth.branchId,
-              type: options.type,
-              code,
-            });
+            await claim();
           } catch (error) {
             if (KnownErrors.VerificationCodeAlreadyUsed.isInstance(error)) {
               logOtpFailure("used_otp", verificationCode.method);

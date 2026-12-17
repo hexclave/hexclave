@@ -5,7 +5,7 @@ import { throwErr } from '@hexclave/shared/dist/utils/errors';
 import { identityRequest, jsonResponse } from '../schemas';
 
 export const POST = createSmartRouteHandler({
-  metadata: { summary: 'Enable SCIM or rotate the team directory token', description: 'Project administrators, servers and authorized team managers with both $update_team and $remove_members can issue a token. Returns the new bearer token once. Rotation immediately invalidates the previous token.', tags: ['Teams'] },
+  metadata: { summary: 'Enable SCIM or rotate the team directory token', description: 'Project administrators, servers and authorized team managers with both $update_team and $remove_members can issue a token. Returns the new bearer token once. First enablement revokes existing membership keys, clears team SSO grants and disables auto-join. Rotation immediately invalidates the previous token without repeating those changes.', tags: ['Teams'] },
   request: identityRequest,
   response: jsonResponse(yupObject({ token: yupString().defined() }).defined()),
   async handler({ auth, params }) {

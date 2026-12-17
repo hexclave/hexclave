@@ -29,6 +29,7 @@ const path = "/teams/team%2F1/identity";
 const settings: TeamIdentity = {
   provider_id: "company",
   provider_changed: false,
+  provider_review: null,
   require_sso: false,
   auto_join: false,
   default_permission_ids: [],
@@ -88,13 +89,18 @@ describe("Team identity settings", () => {
   });
 
   it("requires an explicit trust decision for a changed issuer or client ID", async () => {
-    openSettings({ provider_changed: true, scim_enabled: true });
+    const review = { issuer_url: "https://login.example.com", client_id: "reviewed-client", fingerprint: "a".repeat(64) };
+    openSettings({ provider_changed: true, provider_review: review, scim_enabled: true });
     fireEvent.click(await screen.findByRole("button", { name: "Reapprove provider" }));
     expect(await screen.findByText(/revokes the SCIM token and deletes the directory/)).toBeTruthy();
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByText(review.issuer_url)).toBeTruthy();
+    expect(dialog.getByText(review.client_id)).toBeTruthy();
     request.mockResolvedValueOnce(Response.json(settings));
     await confirm("Reapprove provider");
     await screen.findByRole("button", { name: "Enable SCIM" });
     expect(request).toHaveBeenLastCalledWith(adminApp, path, expect.objectContaining({ method: "PUT", body: expect.stringContaining('"confirm_provider_change":true') }));
+    expect(request.mock.lastCall?.[2].body).toContain(`"expected_provider_fingerprint":"${review.fingerprint}"`);
   });
 
   it("shows a validation message without closing the policy editor", async () => {

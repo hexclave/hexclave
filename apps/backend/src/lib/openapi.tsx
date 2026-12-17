@@ -256,7 +256,7 @@ function getFieldSchema(field: yup.SchemaFieldDescription, crudOperation?: Capit
         properties: typedFromEntries(typedEntries((field as any).fields)
           .map(([key, field]) => [key, getFieldSchema(field, crudOperation)])),
         required: typedEntries((field as any).fields)
-          .filter(([_, field]) => !(field as any).optional && !isFieldNullable(field as any) && getFieldSchema(field as any, crudOperation))
+          .filter(([_, field]) => isRequiredField(field as yup.SchemaFieldDescription) && getFieldSchema(field as any, crudOperation))
           .map(([key]) => key),
         ...openapiFieldExtra
       };
@@ -348,11 +348,18 @@ function toSchema(description: yup.SchemaFieldDescription, crudOperation?: Capit
   }
 }
 
+// Legacy specs treat nullable fields as omittable. Allow explicit null to be
+// required without changing unrelated request contracts.
+function isRequiredField(field: yup.SchemaFieldDescription) {
+  assertResolvedSchemaDescription(field);
+  return !field.optional && (!field.nullable || field.meta?.openapiField?.requiredWhenNullable);
+}
+
 function toRequired(description: yup.SchemaFieldDescription, crudOperation?: Capitalize<CrudlOperation>) {
   let res: string[] = [];
   if (isSchemaObjectDescription(description)) {
     res = Object.entries(description.fields)
-      .filter(([_, field]) => !(field as any).optional && !isFieldNullable(field) && getFieldSchema(field, crudOperation))
+      .filter(([_, field]) => isRequiredField(field) && getFieldSchema(field, crudOperation))
       .map(([key]) => key);
   } else if (isSchemaArrayDescription(description)) {
     res = [];

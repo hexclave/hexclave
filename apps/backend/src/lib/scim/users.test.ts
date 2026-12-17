@@ -54,6 +54,11 @@ describe("SCIM user input", () => {
 });
 
 describe("SCIM searches", () => {
+  it.each(['userName eq "A@EXAMPLE.COM"', 'externalId eq "CaseSensitive"', 'active eq false', 'id eq "not-a-uuid"'])("accepts the core User schema prefix for %s", filter => {
+    const qualified = `${userSchema.toUpperCase()}:${filter}`;
+    expect(listOptions(new URLSearchParams({ filter: qualified }))).toEqual(listOptions(new URLSearchParams({ filter })));
+  });
+
   it("keeps filters literal, including escaped quotes and SQL wildcard characters", () => {
     const filter = 'EXTERNALID EQ "Name_\\"%"';
     expect(listOptions(new URLSearchParams({ filter })).filter).toEqual({ externalId: 'Name_"%' });
@@ -63,7 +68,7 @@ describe("SCIM searches", () => {
   });
 
   it.each([
-    "", 'userName co "@"', 'userName eq "one" or userName eq "two"', 'userName eq {"not":""}',
+    'urn:unknown:User:userName eq "a"', '', 'userName co "@"', 'userName eq "one" or userName eq "two"', 'userName eq {"not":""}',
     'subject eq "private"', 'teamId eq "other"', 'externalId eq "bad\\u0000value"', 'userName eq "unterminated',
   ])("does not fall back to a full listing for invalid filter %s", filter => {
     expect(() => listOptions(new URLSearchParams({ filter }))).toThrow(expect.objectContaining({ status: 400, scimType: "invalidFilter" }));

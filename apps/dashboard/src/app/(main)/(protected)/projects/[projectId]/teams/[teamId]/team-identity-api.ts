@@ -5,6 +5,11 @@ import type { InferType } from "yup";
 const identitySchema = yupObject({
   provider_id: yupString().nullable().defined(),
   provider_changed: yupBoolean().defined(),
+  provider_review: yupObject({
+    issuer_url: yupString().defined().nonEmpty(),
+    client_id: yupString().defined().nonEmpty(),
+    fingerprint: yupString().defined().nonEmpty(),
+  }).nullable().defined(),
   require_sso: yupBoolean().defined(),
   auto_join: yupBoolean().defined(),
   default_permission_ids: yupArray(yupString().defined()).defined(),
@@ -63,13 +68,13 @@ export function teamIdentityApi(adminApp: object, teamId: string) {
       const response = await request(path, { method: "GET" });
       return await identitySchema.validate(await response.json(), { strict: true });
     },
-    async save(policy: ReturnType<typeof identityPolicy>, confirmProviderChange: boolean) {
+    async save(policy: ReturnType<typeof identityPolicy>, review: TeamIdentity["provider_review"]) {
       const response = await request(path, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(policy.provider_id == null
           ? { provider_id: null, require_sso: false, auto_join: false, default_permission_ids: [] }
-          : { ...policy, ...(confirmProviderChange && { confirm_provider_change: true }) }),
+          : { ...policy, ...(review != null && { confirm_provider_change: true, expected_provider_fingerprint: review.fingerprint }) }),
       });
       return await identitySchema.validate(await response.json(), { strict: true });
     },

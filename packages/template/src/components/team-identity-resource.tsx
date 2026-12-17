@@ -9,7 +9,7 @@ export function IdentityResource<Value>(props: {
   keepPreviousWhileRefreshing?: boolean,
   loading: string,
   error: string,
-  children: (value: Value) => ReactNode,
+  children: (value: Value, refreshing: boolean, setValue: (value: Value) => void) => ReactNode,
 }) {
   const { t } = useTranslation();
   const [attempt, setAttempt] = useState(0);
@@ -38,5 +38,7 @@ export function IdentityResource<Value>(props: {
       }}>{t("Retry")}</Button>
     </div>;
   }
-  return <>{props.children(response.result.data)}</>;
+  return <>{props.children(response.result.data, response.load !== load, value => {
+    setResponse(current => current === response ? { load: response.load, result: Result.ok(value) } : current);
+  })}</>;
 }

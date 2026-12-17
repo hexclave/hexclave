@@ -44,7 +44,10 @@ export async function addUserToTeam(tx: PrismaTransaction, options: {
 }
 
 
-export async function createTeamMembership(tenancy: Tenancy, params: { team_id: string, user_id: string }, source: 'direct' | 'invitation') {
+export async function createTeamMembership(tenancy: Tenancy, params: { team_id: string, user_id: string }, source: 'direct' | {
+  claimInvitation: (tx: PrismaTransaction) => Promise<void>,
+  maxDashboardAdmins?: number,
+}) {
   const prisma = await getPrismaClientForTenancy(tenancy);
   const result = await retryTransaction(prisma, async (tx) => {
     await ensureUserExists(tx, {
@@ -57,12 +60,30 @@ export async function createTeamMembership(tenancy: Tenancy, params: { team_id: 
       teamId: params.team_id,
     });
 
-    await ensureManualEnrollmentAllowed(tx, tenancy.id, params.team_id, source);
-    await ensureTeamMembershipDoesNotExist(tx, {
-      tenancyId: tenancy.id,
-      teamId: params.team_id,
-      userId: params.user_id
-    });
+    if (source === 'direct') {
+      await ensureManualEnrollmentAllowed(tx, tenancy.id, params.team_id, 'direct');
+      await ensureTeamMembershipDoesNotExist(tx, {
+        tenancyId: tenancy.id,
+        teamId: params.team_id,
+        userId: params.user_id
+      });
+    } else {
+      const member = await tx.teamMember.findUnique({
+        where: { tenancyId_projectUserId_teamId: { tenancyId: tenancy.id, projectUserId: params.user_id, teamId: params.team_id } },
+        select: { teamId: true },
+      });
+      if (!member) {
+        await ensureManualEnrollmentAllowed(tx, tenancy.id, params.team_id, 'invitation');
+        if (source.maxDashboardAdmins !== undefined) {
+          const count = await tx.teamMember.count({ where: { tenancyId: tenancy.id, teamId: params.team_id } });
+          if (count + 1 > source.maxDashboardAdmins) {
+            throw new KnownErrors.ItemQuantityInsufficientAmount('dashboard_admins', params.team_id, -1);
+          }
+        }
+      }
+      await source.claimInvitation(tx);
+      if (member) return null;
+    }
 
     const user = await tx.projectUser.findUnique({
       where: {
@@ -98,6 +119,7 @@ export async function createTeamMembership(tenancy: Tenancy, params: { team_id: 
     team_id: params.team_id,
     user_id: params.user_id,
   };
+  if (!result) return data;
 
   runAsynchronouslyAndWaitUntil((async () => {
     await sendTeamMembershipCreatedWebhook({

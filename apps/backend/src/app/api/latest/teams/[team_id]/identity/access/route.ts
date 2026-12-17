@@ -5,7 +5,7 @@ import { yupBoolean, yupObject, yupString } from '@hexclave/shared/dist/schema-f
 import { identityRequest, jsonResponse } from '../schemas';
 
 export const GET = createSmartRouteHandler({
-  metadata: { summary: 'Check team access for the current session', description: 'Checks current membership, managed directory status and the session used to sign in.', tags: ['Teams'] },
+  metadata: { summary: 'Check team access for the current session', description: 'Checks current membership, managed directory status and the session used to sign in. Include the user access token in x-stack-access-token even with server or admin credentials.', tags: ['Teams'] },
   request: identityRequest,
   response: jsonResponse(yupObject({
     allowed: yupBoolean().defined(),

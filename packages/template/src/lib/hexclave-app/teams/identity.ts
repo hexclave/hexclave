@@ -16,12 +16,14 @@ type TeamIdentityPolicy = {
   defaultPermissionIds: string[],
 };
 
-export type TeamIdentityUpdateOptions = TeamIdentityPolicy & {
-  confirmProviderChange?: boolean,
-};
+export type TeamIdentityUpdateOptions = TeamIdentityPolicy & (
+  | { confirmProviderChange?: false, expectedProviderFingerprint?: never }
+  | { confirmProviderChange: true, expectedProviderFingerprint: string }
+);
 
 export type TeamIdentity = TeamIdentityPolicy & {
   providerChanged: boolean,
+  providerReview: { issuerUrl: string, clientId: string, fingerprint: string } | null,
   scimEnabled: boolean,
   scimBaseUrl: string,
   availableProviders: TeamSsoProvider[],
@@ -55,6 +57,11 @@ const providerSchema = yupObject({
 const identitySchema = yupObject({
   provider_id: yupString().nullable().defined(),
   provider_changed: yupBoolean().defined(),
+  provider_review: yupObject({
+    issuer_url: yupString().defined(),
+    client_id: yupString().defined(),
+    fingerprint: yupString().defined(),
+  }).nullable().defined(),
   require_sso: yupBoolean().defined(),
   auto_join: yupBoolean().defined(),
   default_permission_ids: yupArray(yupString().defined()).defined(),
@@ -85,6 +92,11 @@ async function readIdentity(response: Response): Promise<TeamIdentity> {
   return {
     providerId: data.provider_id,
     providerChanged: data.provider_changed,
+    providerReview: data.provider_review == null ? null : {
+      issuerUrl: data.provider_review.issuer_url,
+      clientId: data.provider_review.client_id,
+      fingerprint: data.provider_review.fingerprint,
+    },
     requireSso: data.require_sso,
     autoJoin: data.auto_join,
     defaultPermissionIds: data.default_permission_ids,
@@ -120,6 +132,7 @@ export function createTeamIdentityMethods(
         body: JSON.stringify({
           provider_id: options.providerId,
           confirm_provider_change: options.confirmProviderChange,
+          expected_provider_fingerprint: options.expectedProviderFingerprint,
           require_sso: options.requireSso,
           auto_join: options.autoJoin,
           default_permission_ids: options.defaultPermissionIds,

@@ -220,8 +220,11 @@ const handler = createSmartRouteHandler({
 
       const provider = { ...providerRaw[1], id: providerRaw[0] };
       const providerFingerprint = getOidcFingerprint(tenancy, provider.id);
-      if ((outerInfo.providerId != null && outerInfo.providerId !== provider.id)
-        || (outerInfo.providerFingerprint != null && outerInfo.providerFingerprint !== providerFingerprint)) {
+      if (outerInfo.providerId != null && outerInfo.providerId !== provider.id) {
+        // Reject before exchanging the code, preserving the invalid-grant response.
+        throw new StatusError(StatusError.BadRequest, "Inner OAuth callback failed due to invalid grant. Please try again.");
+      }
+      if (outerInfo.providerFingerprint != null && outerInfo.providerFingerprint !== providerFingerprint) {
         throw new KnownErrors.OAuthProviderNotFoundOrNotEnabled();
       }
 

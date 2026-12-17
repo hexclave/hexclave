@@ -76,13 +76,14 @@ export class HexclaveServerInterface extends HexclaveClientInterface {
     }, null);
     const result = await yupObject({
       allowed: yupBoolean().defined(),
+      revoked: yupBoolean().defined(),
       membership_version: yupString().matches(/^[0-9a-f]{64}$/).nullable().defined(),
     }).defined().validate(await response.json(), { strict: true });
-    if (!result.allowed || result.membership_version == null ||
+    if (!result.allowed || result.revoked || result.membership_version == null ||
       (options.membershipVersion !== undefined && options.membershipVersion !== result.membership_version)) {
-      return { allowed: false, membershipVersion: null } as const;
+      return { allowed: false, membershipVersion: null, revoked: options.membershipVersion !== undefined && !result.allowed && result.revoked } as const;
     }
-    return { allowed: true, membershipVersion: result.membership_version } as const;
+    return { allowed: true, membershipVersion: result.membership_version, revoked: false } as const;
   }
 
   override async getCustomerBilling(

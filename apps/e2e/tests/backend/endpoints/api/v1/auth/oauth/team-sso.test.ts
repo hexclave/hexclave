@@ -185,7 +185,7 @@ it("removes access and personal keys on SCIM deactivation without restoring old 
   expect(version).toMatch(/^[a-f0-9]{64}$/);
   expect((await external(version)).body.allowed).toBe(true);
   await setActive(false);
-  expect((await external(version)).body).toEqual({ allowed: false, membership_version: null });
+  expect((await external(version)).body).toEqual({ allowed: false, membership_version: null, revoked: true });
   expect(await team.members()).toEqual([]);
   expect((await team.access(accessToken)).allowed).toBe(false);
   expect((await check()).body.code).toBe("API_KEY_NOT_FOUND");

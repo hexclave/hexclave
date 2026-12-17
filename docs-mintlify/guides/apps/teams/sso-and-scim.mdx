@@ -79,7 +79,7 @@ if (!access.allowed) return new Response("Forbidden", { status: 403 });
 
 Deny access on errors or timeouts. This check does not authenticate an interactive session. Removing and re-adding the same user changes the version, so an old key fails even if a webhook is delayed.
 
-Verify the signature and timestamp of `team_membership.deleted` webhooks and process each event idempotently. For the event's `data.team_id` and `data.user_id`, recheck the stored versions and permanently revoke keys that no longer match. Retry transient failures. A delayed event must not revoke keys issued for a new membership. Keep the live check even when webhooks are enabled.
+Verify the signature and timestamp of `team_membership.deleted` webhooks and process each event idempotently. For the event's `data.team_id` and `data.user_id`, call `checkMemberAccess` with each key’s stored `membershipVersion`. Permanently revoke that key only if `revoked` is `true` (membership removed, replaced, or credentials reset). If `allowed` and `revoked` are both `false`, deny access but keep the key and retry later: the account or provider may be temporarily unavailable. Retry transient failures. A delayed event must not revoke keys issued for a new membership. Keep the live check even when webhooks are enabled.
 
 ## Verify and maintain the connection
 

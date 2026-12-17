@@ -27,7 +27,7 @@ it("manages assigned team SSO and checks the end-user session from both SDKs", a
   const tokenStore = { headers: new Headers({ authorization }) };
   expect((await team.getIdentityAccess({ tokenStore })).allowed).toBe(false);
   const check = (membershipVersion?: string) => team.checkMemberAccess({ userId: user.id, membershipVersion });
-  const denied = { allowed: false, membershipVersion: null };
+  const denied = { allowed: false, membershipVersion: null, revoked: false };
   expect(await check()).toEqual(denied);
   await team.addUser(user.id);
   const original = await check();
@@ -35,7 +35,7 @@ it("manages assigned team SSO and checks the end-user session from both SDKs", a
   expect(await check(original.membershipVersion)).toEqual(original);
   await team.removeUser(user.id);
   await team.addUser(user.id);
-  expect(await check(original.membershipVersion)).toEqual(denied);
+  expect(await check(original.membershipVersion)).toEqual({ ...denied, revoked: true });
   expect((await check()).allowed).toBe(true);
   const employee = await serverApp.getUser({ tokenStore, or: "throw" });
   const sessionTeam = await employee.getTeam(team.id);
@@ -87,8 +87,16 @@ it("manages assigned team SSO and checks the end-user session from both SDKs", a
   expect(await clientTeam.getIdentityAccess()).toEqual(locked);
 
   await project.updateConfig({ "auth.oauth.providers.employee.clientId": "replacement" });
-  expect((await team.getIdentity()).providerChanged).toBe(true);
+  const changed = await team.getIdentity();
+  expect(changed.providerChanged).toBe(true);
+  expect(changed.providerReview).toMatchObject({ issuerUrl: "https://login.example.com", clientId: "replacement" });
+  if (!changed.providerReview) throw new Error("Missing provider review");
   expect(await clientApp.getTeamSsoProvider(provider.id)).toBeNull();
   await expect(team.updateIdentity(policy)).rejects.toThrow();
-  expect(await team.updateIdentity({ ...policy, confirmProviderChange: true })).toMatchObject({ ...policy, providerChanged: false });
+  await project.updateConfig({ "auth.oauth.providers.employee.clientId": "newer" });
+  await expect(team.updateIdentity({ ...policy, confirmProviderChange: true, expectedProviderFingerprint: changed.providerReview.fingerprint })).rejects.toThrow();
+  const { providerReview } = await team.getIdentity();
+  if (!providerReview) throw new Error("Missing refreshed provider review");
+  expect(providerReview.clientId).toBe("newer");
+  expect(await team.updateIdentity({ ...policy, confirmProviderChange: true, expectedProviderFingerprint: providerReview.fingerprint })).toMatchObject({ ...policy, providerChanged: false, providerReview: null });
 }, { timeout: 60_000 });

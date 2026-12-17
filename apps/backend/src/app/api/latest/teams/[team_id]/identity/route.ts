@@ -5,13 +5,18 @@ import { yupArray, yupBoolean, yupObject, yupString } from '@hexclave/shared/dis
 import { identityRequest, jsonResponse, providerSchema } from './schemas';
 
 const policy = yupObject({
-  provider_id: yupString().min(1).max(256).nullable().defined().meta({ openapiField: { exampleValue: 'YOUR_PROVIDER_ID' } }),
+  provider_id: yupString().min(1).max(256).nullable().defined().meta({ openapiField: { exampleValue: 'YOUR_PROVIDER_ID', requiredWhenNullable: true } }),
   require_sso: yupBoolean().defined().meta({ openapiField: { exampleValue: false } }),
   auto_join: yupBoolean().defined().meta({ openapiField: { exampleValue: false } }),
   default_permission_ids: yupArray(yupString().min(1).max(255).defined()).max(100).defined().meta({ openapiField: { exampleValue: [] } }),
 }).defined();
 const response = jsonResponse(policy.shape({
   provider_changed: yupBoolean().defined(),
+  provider_review: yupObject({
+    issuer_url: yupString().defined(),
+    client_id: yupString().defined(),
+    fingerprint: yupString().defined(),
+  }).nullable().defined(),
   available_permission_ids: yupArray(yupString().defined()).defined(),
   available_providers: yupArray(providerSchema).defined(),
   scim_enabled: yupBoolean().defined(),
@@ -29,8 +34,17 @@ export const GET = createSmartRouteHandler({
 });
 
 export const PUT = createSmartRouteHandler({
-  metadata: { summary: 'Configure team authentication and provisioning', description: 'Updates team enrollment defaults and access policy. Replace YOUR_PROVIDER_ID with the provider_id from GET /teams/{team_id}/identity. Clients must keep that value, including null for an unconfigured team. Only project administrators and server callers can assign a custom OIDC provider already enabled for sign-in on this project. When provider_id is null, the same request must set require_sso to false, auto_join to false, and default_permission_ids to []. On a configured team, only project administrators and server callers can disconnect the provider this way. Disconnecting deletes the SCIM directory and revokes membership keys.', tags: ['Teams'] },
-  request: identityRequest.shape({ body: policy.shape({ confirm_provider_change: yupBoolean().optional() }) }),
+  metadata: {
+    summary: 'Configure team authentication and provisioning',
+    description: 'Updates team enrollment defaults and access policy. Replace YOUR_PROVIDER_ID with the provider_id from GET /teams/{team_id}/identity. Clients must keep that value, including null for an unconfigured team. Only project administrators and server callers can assign a custom OIDC provider already enabled for sign-in on this project. '
+      + 'To keep an assigned provider when provider_changed is true, an administrator or server caller must review issuer_url and client_id in the GET response’s provider_review, then send confirm_provider_change: true and expected_provider_fingerprint equal to that same provider_review.fingerprint. Omit both fields otherwise. An unavailable provider cannot be reapproved. Missing or stale confirmation returns 409; fetch and review again before retrying. Reapproval resets team SSO grants, deletes the SCIM directory, and revokes the SCIM token and membership keys. '
+      + 'When provider_id is null, the same request must set require_sso to false, auto_join to false, and default_permission_ids to []. On a configured team, only project administrators and server callers can disconnect the provider this way. Disconnecting deletes the SCIM directory and revokes membership keys.',
+    tags: ['Teams'],
+  },
+  request: identityRequest.shape({ body: policy.shape({
+    confirm_provider_change: yupBoolean().optional(),
+    expected_provider_fingerprint: yupString().max(64).optional(),
+  }) }),
   response,
   async handler({ auth, params, body }, fullReq) {
     const settings = await teamIdentitySettings(auth, params.team_id, getApiUrlForRequest(fullReq), body);

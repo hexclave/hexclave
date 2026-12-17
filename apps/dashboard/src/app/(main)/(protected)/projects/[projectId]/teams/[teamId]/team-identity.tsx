@@ -67,7 +67,8 @@ function TeamIdentitySettings({ initial, api, teamName }: {
   const dirty = providerChanged || policy.require_sso !== settings.require_sso || policy.auto_join !== settings.auto_join
     || policy.default_permission_ids.length !== settings.default_permission_ids.length
     || policy.default_permission_ids.some(id => !settings.default_permission_ids.includes(id));
-  const reapprove = settings.provider_changed && !providerChanged && !unavailable;
+  const review = settings.provider_changed && !providerChanged && !unavailable ? settings.provider_review : null;
+  const reapprove = review != null;
   const revokesKeys = providerChanged || reapprove || (policy.require_sso && !settings.require_sso);
   const issueLabel = settings.scim_enabled ? "Rotate token" : "Enable SCIM";
 
@@ -86,7 +87,13 @@ function TeamIdentitySettings({ initial, api, teamName }: {
           ) : (
             <>
               {providerChanged && <p>Connect this team to <strong>{policy.provider_id}</strong>.{settings.provider_id != null && " Existing team SSO grants will be reset."}</p>}
-              {reapprove && <p>This trusts the new issuer and client ID for <strong>{policy.provider_id}</strong> and resets existing team SSO grants.</p>}
+              {reapprove && (
+                <div className="break-all">
+                  <p>This trusts the following settings for <strong>{policy.provider_id}</strong> and resets existing team SSO grants.</p>
+                  <p>Issuer: <code>{review.issuer_url}</code></p>
+                  <p>Client ID: <code>{review.client_id}</code></p>
+                </div>
+              )}
               {reapprove && settings.scim_enabled && <p>This also revokes the SCIM token and deletes the directory. Team memberships are kept.</p>}
               <p>{policy.require_sso ? <>Members who cannot sign in with <strong>{policy.provider_id}</strong> will lose access. Test sign-in first.</> : "Team access will not require SSO."}</p>
               {policy.auto_join && (!settings.scim_enabled || reapprove) && <p>Anyone who signs in with <strong>{policy.provider_id}</strong> can join this team.</p>}
@@ -97,10 +104,10 @@ function TeamIdentitySettings({ initial, api, teamName }: {
         </div>
       ),
       confirm: reapprove
-        ? "I’ve verified the new issuer and client ID in Auth Methods."
+        ? "I’ve verified the issuer and client ID shown here."
         : revokesKeys || settings.require_sso !== policy.require_sso ? "I understand the impact on team access." : undefined,
       async submit() {
-        const updated = await api.save(policy, reapprove);
+        const updated = await api.save(policy, review);
         setSettings(updated);
         setPolicy(identityPolicy(updated));
       },
@@ -159,7 +166,7 @@ function TeamIdentitySettings({ initial, api, teamName }: {
             </p>
             {settings.scim_enabled && <p className="text-xs text-muted-foreground">Revoke the SCIM token before changing or disconnecting the provider.</p>}
             {unavailable && <DesignAlert variant="warning" description="The connected provider is unavailable for sign-in. Check its configuration or select another provider." />}
-            {reapprove && <DesignAlert variant="warning" description="The provider’s issuer or client ID changed. Verify both in Auth Methods before reapproving this provider to restore access." />}
+            {reapprove && <DesignAlert variant="warning" description="The provider’s issuer or client ID changed. Review both before reapproving this provider to restore access." />}
           </div>
           {policy.provider_id != null && (
             <>

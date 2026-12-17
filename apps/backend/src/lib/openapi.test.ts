@@ -8,7 +8,7 @@ describe("parseWebhookOpenAPI", () => {
       webhooks: [{
         type: "user.created",
         schema: yupObject({
-          display_name: yupString().nullable().defined(),
+          display_name: yupString().nullable().defined().meta({ openapiField: { requiredWhenNullable: true } }),
           status: yupString().oneOf(["active"]).nullable().defined(),
           restricted_reason: yupObject({
             type: yupString().defined(),
@@ -35,6 +35,7 @@ describe("parseWebhookOpenAPI", () => {
                   schema: {
                     properties: {
                       data: {
+                        required: ["display_name", "is_restricted"],
                         properties: {
                           display_name: {
                             type: ["string", "null"],

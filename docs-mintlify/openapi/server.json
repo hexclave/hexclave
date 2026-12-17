@@ -9422,6 +9422,28 @@
                     "provider_changed": {
                       "type": "boolean"
                     },
+                    "provider_review": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "issuer_url": {
+                          "type": "string"
+                        },
+                        "client_id": {
+                          "type": "string"
+                        },
+                        "fingerprint": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "issuer_url",
+                        "client_id",
+                        "fingerprint"
+                      ]
+                    },
                     "available_permission_ids": {
                       "type": "array",
                       "items": {
@@ -9454,6 +9476,7 @@
                     }
                   },
                   "required": [
+                    "provider_id",
                     "require_sso",
                     "auto_join",
                     "default_permission_ids",
@@ -9471,7 +9494,7 @@
       },
       "put": {
         "summary": "Configure team authentication and provisioning",
-        "description": "Updates team enrollment defaults and access policy. Replace YOUR_PROVIDER_ID with the provider_id from GET /teams/{team_id}/identity. Clients must keep that value, including null for an unconfigured team. Only project administrators and server callers can assign a custom OIDC provider already enabled for sign-in on this project. When provider_id is null, the same request must set require_sso to false, auto_join to false, and default_permission_ids to []. On a configured team, only project administrators and server callers can disconnect the provider this way. Disconnecting deletes the SCIM directory and revokes membership keys.",
+        "description": "Updates team enrollment defaults and access policy. Replace YOUR_PROVIDER_ID with the provider_id from GET /teams/{team_id}/identity. Clients must keep that value, including null for an unconfigured team. Only project administrators and server callers can assign a custom OIDC provider already enabled for sign-in on this project. To keep an assigned provider when provider_changed is true, an administrator or server caller must review issuer_url and client_id in the GET response’s provider_review, then send confirm_provider_change: true and expected_provider_fingerprint equal to that same provider_review.fingerprint. Omit both fields otherwise. An unavailable provider cannot be reapproved. Missing or stale confirmation returns 409; fetch and review again before retrying. Reapproval resets team SSO grants, deletes the SCIM directory, and revokes the SCIM token and membership keys. When provider_id is null, the same request must set require_sso to false, auto_join to false, and default_permission_ids to []. On a configured team, only project administrators and server callers can disconnect the provider this way. Disconnecting deletes the SCIM directory and revokes membership keys.",
         "parameters": [
           {
             "name": "team_id",
@@ -9513,9 +9536,13 @@
                   },
                   "confirm_provider_change": {
                     "type": "boolean"
+                  },
+                  "expected_provider_fingerprint": {
+                    "type": "string"
                   }
                 },
                 "required": [
+                  "provider_id",
                   "require_sso",
                   "auto_join",
                   "default_permission_ids"
@@ -9567,6 +9594,28 @@
                     "provider_changed": {
                       "type": "boolean"
                     },
+                    "provider_review": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "issuer_url": {
+                          "type": "string"
+                        },
+                        "client_id": {
+                          "type": "string"
+                        },
+                        "fingerprint": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "issuer_url",
+                        "client_id",
+                        "fingerprint"
+                      ]
+                    },
                     "available_permission_ids": {
                       "type": "array",
                       "items": {
@@ -9599,6 +9648,7 @@
                     }
                   },
                   "required": [
+                    "provider_id",
                     "require_sso",
                     "auto_join",
                     "default_permission_ids",
@@ -9618,7 +9668,7 @@
     "/teams/{team_id}/identity/access": {
       "get": {
         "summary": "Check team access for the current session",
-        "description": "Checks current membership, managed directory status and the session used to sign in.",
+        "description": "Checks current membership, managed directory status and the session used to sign in. Include the user access token in x-stack-access-token even with server or admin credentials.",
         "parameters": [
           {
             "name": "team_id",
@@ -9672,7 +9722,7 @@
     "/teams/{team_id}/identity/member-access": {
       "post": {
         "summary": "Check a team membership for an external credential",
-        "description": "Checks membership and directory status, not session SSO or permissions.",
+        "description": "Checks membership and directory status, not session SSO or permissions. Omit membership_version only at issuance. Store the returned version and send it on every credential check. Deny when allowed is false; permanently revoke only when revoked is true.",
         "parameters": [
           {
             "name": "team_id",
@@ -9696,14 +9746,16 @@
                     "description": "The unique identifier of the user"
                   },
                   "membership_version": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef"
                   }
                 },
                 "required": [
                   "user_id"
                 ],
                 "example": {
-                  "user_id": "3241a285-8329-4d69-8f3d-316e08cf140c"
+                  "user_id": "3241a285-8329-4d69-8f3d-316e08cf140c",
+                  "membership_version": "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef"
                 }
               }
             }
@@ -9724,6 +9776,9 @@
                     "allowed": {
                       "type": "boolean"
                     },
+                    "revoked": {
+                      "type": "boolean"
+                    },
                     "membership_version": {
                       "type": [
                         "string",
@@ -9732,7 +9787,8 @@
                     }
                   },
                   "required": [
-                    "allowed"
+                    "allowed",
+                    "revoked"
                   ]
                 }
               }
@@ -9744,7 +9800,7 @@
     "/teams/{team_id}/identity/scim-token": {
       "post": {
         "summary": "Enable SCIM or rotate the team directory token",
-        "description": "Project administrators, servers and authorized team managers with both $update_team and $remove_members can issue a token. Returns the new bearer token once. Rotation immediately invalidates the previous token.",
+        "description": "Project administrators, servers and authorized team managers with both $update_team and $remove_members can issue a token. Returns the new bearer token once. First enablement revokes existing membership keys, clears team SSO grants and disables auto-join. Rotation immediately invalidates the previous token without repeating those changes.",
         "parameters": [
           {
             "name": "team_id",
