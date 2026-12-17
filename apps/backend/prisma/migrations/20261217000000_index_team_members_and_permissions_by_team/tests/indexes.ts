@@ -19,6 +19,10 @@ async function indexes(sql: Sql) {
   `;
 }
 
+async function invalidatePermissionIndex(sql: Sql) {
+  await sql`UPDATE pg_index SET indisvalid = false WHERE indexrelid = quote_ident(${permissionIndex})::regclass`;
+}
+
 export const preMigration = async (sql: Sql) => {
   // Run just the initial transaction: concurrent builds cannot run inside a test transaction.
   // Each expected failure rolls back the conflicting object before the next case.
@@ -35,15 +39,15 @@ export const preMigration = async (sql: Sql) => {
     })).rejects.toThrow(`Relation ${memberIndex} has an unexpected definition`);
   }
   await expect(sql.begin(async tx => {
-    await tx`CREATE INDEX "TeamMemberDirectPermission_tenancyId_teamId_idx" ON "TeamMemberDirectPermission" ("teamId")`;
-    await tx`UPDATE pg_index SET indisvalid = false WHERE indexrelid = '"TeamMemberDirectPermission_tenancyId_teamId_idx"'::regclass`;
+    await tx`CREATE INDEX ${tx(permissionIndex)} ON "TeamMemberDirectPermission" ("teamId")`;
+    await invalidatePermissionIndex(tx);
     await tx.unsafe(preflight);
   })).rejects.toThrow(`Relation ${permissionIndex} has an unexpected definition`);
 
   // Simulate interruption after the first build succeeded and the second left an invalid index.
-  await sql`CREATE INDEX "TeamMember_tenancyId_teamId_idx" ON "TeamMember" ("tenancyId", "teamId")`;
-  await sql`CREATE INDEX "TeamMemberDirectPermission_tenancyId_teamId_idx" ON "TeamMemberDirectPermission" ("tenancyId", "teamId")`;
-  await sql`UPDATE pg_index SET indisvalid = false WHERE indexrelid = '"TeamMemberDirectPermission_tenancyId_teamId_idx"'::regclass`;
+  await sql`CREATE INDEX ${sql(memberIndex)} ON "TeamMember" ("tenancyId", "teamId")`;
+  await sql`CREATE INDEX ${sql(permissionIndex)} ON "TeamMemberDirectPermission" ("tenancyId", "teamId")`;
+  await invalidatePermissionIndex(sql);
   return await indexes(sql);
 };
 
