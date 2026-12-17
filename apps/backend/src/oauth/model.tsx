@@ -3,15 +3,17 @@ import { usersCrudHandlers } from "@/app/api/latest/users/crud";
 import { Prisma } from "@/generated/prisma/client";
 import { withExternalDbSyncUpdate } from "@/lib/external-db-sync";
 import { checkApiKeySet } from "@/lib/internal-api-keys";
-import { PendingOAuthAction, applyPendingOAuthAction } from "@/lib/oauth-pending-actions";
+import { PendingOAuthAction, applyPendingOAuthAction, pendingOAuthActionSchema } from "@/lib/oauth-pending-actions";
 import { getOAuthRedirectUrisForTenancy, isAcceptedNativeAppUrl, validateRedirectUrl } from "@/lib/redirect-urls";
-import { getSoleTenancyFromProjectBranch, getTenancy } from "@/lib/tenancies";
+import { isSignInProof } from "@/lib/team-identity-policy";
+import { DEFAULT_BRANCH_ID, getSoleTenancyFromProjectBranch, getTenancy } from "@/lib/tenancies";
 import { createRefreshTokenObj, decodeAccessToken, generateAccessTokenFromRefreshTokenIfValid, isRefreshTokenValid } from "@/lib/tokens";
 import { getPrismaClientForTenancy, globalPrismaClient } from "@/prisma-client";
 import { AuthorizationCode, AuthorizationCodeModel, Client, Falsey, RefreshToken, Token, User } from "@node-oauth/oauth2-server";
 import { KnownErrors } from "@hexclave/shared";
 import { HexclaveAssertionError, StatusError, captureError, throwErr } from "@hexclave/shared/dist/utils/errors";
 import { getProjectBranchFromClientId } from ".";
+import { completeOAuthTeamSso, type OAuthTeamSso } from "./team-sso";
 const PrismaClientKnownRequestError = Prisma.PrismaClientKnownRequestError;
 
 declare module "@node-oauth/oauth2-server" {
@@ -20,13 +22,20 @@ declare module "@node-oauth/oauth2-server" {
 
   // eslint-disable-next-line @typescript-eslint/consistent-type-definitions
   interface User {
+    id: string;
+    refreshTokenId?: string;
     email?: string | null;
     oauthProvider?: string;
     pendingOAuthAction?: PendingOAuthAction;
+    teamSso?: OAuthTeamSso;
   }
 }
 
 const enabledScopes = ["legacy"];
+
+function getClientId(projectId: string, branchId: string) {
+  return branchId === DEFAULT_BRANCH_ID ? projectId : `${projectId}#${branchId}`;
+}
 
 function assertScopeIsValid(scope: string[]) {
   for (const s of scope) {
@@ -89,7 +98,7 @@ export class OAuthModel implements AuthorizationCodeModel {
     }
 
     return {
-      id: tenancy.project.id,
+      id: getClientId(tenancy.project.id, tenancy.branchId),
       grants: ["authorization_code", "refresh_token"],
       redirectUris: redirectUris,
     };
@@ -145,6 +154,7 @@ export class OAuthModel implements AuthorizationCodeModel {
       if (refreshTokenObj && await isRefreshTokenValid({ tenancy, refreshTokenObj })) {
         return refreshTokenObj;
       }
+      if (user.teamSso != null) throw new KnownErrors.RefreshTokenNotFoundOrExpired();
     }
 
     // otherwise, create a new refresh token and set its ID on the user
@@ -190,28 +200,39 @@ export class OAuthModel implements AuthorizationCodeModel {
             method: "oauth" as const,
             email: user.email ?? undefined,
             oauthProvider: user.oauthProvider,
+            teamSso: user.teamSso,
           } : {}),
         });
       }
 
-
-      await globalPrismaClient.projectUserRefreshToken.upsert({
-        where: {
-          tenancyId_id: {
-            tenancyId: tenancy.id,
-            id: user.refreshTokenId,
-          },
-        },
-        update: withExternalDbSyncUpdate({
-          refreshToken: token.refreshToken,
-          expiresAt: token.refreshTokenExpiresAt,
-        }),
-        create: {
-          refreshToken: token.refreshToken,
-          tenancyId: tenancy.id,
+      const refreshTokenId = user.refreshTokenId ?? throwErr("OAuth token issuance did not select a session");
+      if (user.teamSso != null) {
+        await completeOAuthTeamSso({
+          tenancy,
           projectUserId: user.id,
-        },
-      });
+          teamSso: user.teamSso,
+          refreshToken: token.refreshToken,
+          oauthSession: { id: refreshTokenId, expiresAt: token.refreshTokenExpiresAt },
+        });
+      } else {
+        await globalPrismaClient.projectUserRefreshToken.upsert({
+          where: {
+            tenancyId_id: {
+              tenancyId: tenancy.id,
+              id: refreshTokenId,
+            },
+          },
+          update: withExternalDbSyncUpdate({
+            refreshToken: token.refreshToken,
+            expiresAt: token.refreshTokenExpiresAt,
+          }),
+          create: {
+            refreshToken: token.refreshToken,
+            tenancyId: tenancy.id,
+            projectUserId: user.id,
+          },
+        });
+      }
     }
 
     token.client = client;
@@ -248,7 +269,7 @@ export class OAuthModel implements AuthorizationCodeModel {
         id: decoded.userId,
       },
       client: {
-        id: decoded.projectId,
+        id: getClientId(decoded.projectId, decoded.branchId),
         grants: ["authorization_code", "refresh_token"],
       },
       scope: enabledScopes,
@@ -285,7 +306,7 @@ export class OAuthModel implements AuthorizationCodeModel {
         refreshTokenId: token.id,
       },
       client: {
-        id: tenancy.project.id,
+        id: getClientId(tenancy.project.id, tenancy.branchId),
         grants: ["authorization_code", "refresh_token"],
       },
       scope: enabledScopes,
@@ -332,6 +353,7 @@ export class OAuthModel implements AuthorizationCodeModel {
         afterCallbackRedirectUrl: user.afterCallbackRedirectUrl,
         grantedRefreshTokenId: user.refreshTokenId,
         pendingOAuthAction: user.pendingOAuthAction,
+        teamSso: user.refreshTokenId == null && user.pendingOAuthAction?.type !== "link" ? user.teamSso : undefined,
         tenancyId: tenancy.id,
       },
     });
@@ -389,8 +411,7 @@ export class OAuthModel implements AuthorizationCodeModel {
       codeChallenge: code.codeChallenge,
       codeChallengeMethod: code.codeChallengeMethod,
       client: {
-        // TODO once we support branches, the branch ID should be included here
-        id: tenancy.project.id,
+        id: getClientId(tenancy.project.id, tenancy.branchId),
         grants: ["authorization_code", "refresh_token"],
       },
       user: {
@@ -415,6 +436,20 @@ export class OAuthModel implements AuthorizationCodeModel {
         throw error;
       }
       return false;
+    }
+
+    if (deletedCode.teamSso != null) {
+      const proof = deletedCode.teamSso;
+      if (!isSignInProof(proof) || !deletedCode.codeChallenge || deletedCode.codeChallenge !== code.codeChallenge
+        || deletedCode.codeChallengeMethod !== "S256" || code.codeChallengeMethod !== "S256"
+        || deletedCode.grantedRefreshTokenId != null || code.user.refreshTokenId != null || deletedCode.projectUserId !== code.user.id) return false;
+      if (deletedCode.pendingOAuthAction != null) {
+        const action = await pendingOAuthActionSchema.validate(deletedCode.pendingOAuthAction, { strict: true });
+        if (action.type !== "upgrade-anonymous-user" || action.providerId !== proof.providerId || action.providerAccountId !== proof.subject) return false;
+      }
+      code.user.teamSso = proof;
+      code.user.oauthProvider = proof.providerId;
+      code.user.email = proof.verifiedEmail;
     }
 
     // The OAuth library calls this right after verifying the PKCE code_verifier and before minting any tokens,

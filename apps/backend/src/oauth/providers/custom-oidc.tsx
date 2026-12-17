@@ -1,3 +1,4 @@
+import { KnownErrors } from "@hexclave/shared";
 import { OAuthUserInfo, parseEmailVerifiedClaim, validateUserInfo } from "../utils";
 import { OAuthBaseProvider, TokenSet } from "./base";
 
@@ -31,10 +32,13 @@ export class CustomOidcProvider extends OAuthBaseProvider {
     }));
   }
 
-  async postProcessUserInfo(tokenSet: TokenSet): Promise<OAuthUserInfo> {
+  async postProcessUserInfo(tokenSet: TokenSet, idTokenSubject?: string): Promise<OAuthUserInfo> {
     const rawUserInfo = await this.oauthClient.userinfo(tokenSet.accessToken);
+    if (typeof idTokenSubject !== "string" || !idTokenSubject || rawUserInfo.sub !== idTokenSubject) {
+      throw new KnownErrors.OAuthProviderAccessDenied();
+    }
     return validateUserInfo({
-      accountId: rawUserInfo.sub,
+      accountId: idTokenSubject,
       displayName: rawUserInfo.name ?? rawUserInfo.preferred_username ?? null,
       email: rawUserInfo.email ?? null,
       profileImageUrl: rawUserInfo.picture ?? null,

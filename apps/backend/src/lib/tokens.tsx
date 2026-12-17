@@ -1,3 +1,4 @@
+import { visibleSelectedTeamId } from "./team-identity-access";
 import { usersCrudHandlers } from '@/app/api/latest/users/crud';
 import { withExternalDbSyncUpdate } from '@/lib/external-db-sync';
 import { getPrismaClientForTenancy, globalPrismaClient, rawQuery, RawQuery } from '@/prisma-client';
@@ -50,6 +51,8 @@ export const oauthCookieSchema = yupObject({
   responseType: yupString().defined(),
   type: yupString().oneOf(['authenticate', 'link']).defined(),
   projectUserId: yupString().optional(),
+  providerId: yupString().optional(),
+  providerFingerprint: yupString().optional(),
   providerScope: yupString().optional(),
   errorRedirectUrl: yupString().optional(),
   afterCallbackRedirectUrl: yupString().optional(),
@@ -355,7 +358,7 @@ async function generateAccessTokenForUser(options: {
     name: options.user.display_name,
     email: options.user.primary_email,
     email_verified: options.user.primary_email_verified,
-    selected_team_id: options.user.selected_team_id,
+    selected_team_id: await visibleSelectedTeamId(options.tenancy, options.projectUserId, options.sessionId, options.user.selected_team_id),
     signed_up_at: Math.floor(options.user.signed_up_at_millis / 1000),
     is_anonymous: options.user.is_anonymous,
     is_restricted: options.user.is_restricted,

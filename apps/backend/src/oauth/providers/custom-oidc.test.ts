@@ -54,7 +54,7 @@ describe("CustomOidcProvider email_verified claim", () => {
       // send other shapes; going through an untyped entry lets us test those.
       ...Object.fromEntries([["email_verified", emailVerifiedClaim]]),
     });
-    const userInfo = await provider.postProcessUserInfo({ accessToken: "token", accessTokenExpiredAt: null });
+    const userInfo = await provider.postProcessUserInfo({ accessToken: "token", accessTokenExpiredAt: null }, "account-123");
     return userInfo.emailVerified;
   }
 
@@ -66,5 +66,17 @@ describe("CustomOidcProvider email_verified claim", () => {
   // `true`, letting an unverified email link into an existing account.
   it.each([false, "false", "0", "no", "", "True", 1, null, undefined])("treats %j as unverified", async (claim) => {
     expect(await emailVerifiedFor(claim)).toBe(false);
+  });
+
+  it.each([undefined, "other-account"])("rejects a missing or different ID token subject (%j)", async (idTokenSubject) => {
+    const provider = await CustomOidcProvider.create({
+      clientId: "x",
+      clientSecret: "y",
+      redirectUri: "http://localhost/cb",
+      issuerUrl: "https://idp.example.com",
+    });
+    vi.spyOn(provider.oauthClient, "userinfo").mockResolvedValue({ sub: "account-123" });
+    await expect(provider.postProcessUserInfo({ accessToken: "token", accessTokenExpiredAt: null }, idTokenSubject))
+      .rejects.toMatchObject({ errorCode: "OAUTH_PROVIDER_ACCESS_DENIED" });
   });
 });

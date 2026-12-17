@@ -270,7 +270,7 @@ export type UserExtra = {
 
   registerPasskey(options?: { hostname?: string }): Promise<Result<undefined, KnownErrors["PasskeyRegistrationFailed"] | KnownErrors["PasskeyWebAuthnError"]>>,
 }
-& AsyncStoreProperty<"apiKeys", [], UserApiKey[], true>
+& AsyncStoreProperty<"apiKeys", [options?: { memberTeamId: string }], UserApiKey[], true>
 & AsyncStoreProperty<"team", [id: string], Team | null, false>
 & AsyncStoreProperty<"teams", [options?: ListTeamsOptions], Team[] & { nextCursor: string | null }, true>
 & AsyncStoreProperty<"teamInvitations", [], ReceivedTeamInvitation[], true>

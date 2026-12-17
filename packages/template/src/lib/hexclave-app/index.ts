@@ -173,6 +173,8 @@ export type {
   TeamUser
 } from "./teams";
 
+export type { TeamIdentity, TeamIdentityAccess, TeamIdentityUpdateOptions, TeamSsoProvider } from "./teams/identity";
+
 export type {
   Auth,
   CurrentInternalServerUser,

@@ -5,7 +5,7 @@ import { captureError } from '@hexclave/shared/dist/utils/errors';
 import { runAsynchronously } from '@hexclave/shared/dist/utils/promises';
 import { use } from '@hexclave/shared/dist/utils/react';
 import { Skeleton, Tabs, TabsContent, TabsList, TabsTrigger, Typography, cn } from '@hexclave/ui';
-import { Suspense, useMemo } from 'react';
+import { Suspense, useMemo, useSyncExternalStore } from 'react';
 import { useStackApp, useUser } from '..';
 import { CredentialSignIn } from '../components/credential-sign-in';
 import { CredentialSignUp } from '../components/credential-sign-up';
@@ -20,6 +20,7 @@ import { PredefinedMessageCard } from '../components/message-cards/predefined-me
 import { OAuthButtonGroup } from '../components/oauth-button-group';
 import { PasskeyButton } from '../components/passkey-button';
 import { useTranslation } from '../lib/translations';
+import { TeamSsoSignIn } from './team-sso-sign-in';
 
 type Props = {
   noPasswordRepeat?: boolean,
@@ -114,6 +115,16 @@ function Inner(props: Props) {
   const projectFromHook = hexclaveApp.useProject();
   const project = props.mockProject || projectFromHook;
   const { t } = useTranslation();
+  const providerId = useSyncExternalStore(
+    () => () => {},
+    () => new URLSearchParams(window.location.search).get("sso_provider"),
+    () => undefined,
+  );
+
+  if (props.type === 'sign-in' && !props.mockProject) {
+    if (providerId === undefined && user && props.automaticRedirect) return <Fallback {...props} />;
+    if (providerId != null) return <TeamSsoSignIn key={providerId} providerId={providerId} fullPage={props.fullPage} />;
+  }
 
   if (props.automaticRedirect && user && !props.mockProject) {
     return <Suspense fallback={<MessageCard title={t("Redirecting...")} fullPage={props.fullPage} />}>

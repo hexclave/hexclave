@@ -18,6 +18,7 @@ import { TeamsCrud } from "@hexclave/shared/dist/interface/crud/teams";
 import { UsersCrud } from "@hexclave/shared/dist/interface/crud/users";
 import type { RestrictedReason } from "@hexclave/shared/dist/schema-fields";
 import { InternalSession } from "@hexclave/shared/dist/sessions";
+import { typedIncludes } from "@hexclave/shared/dist/utils/arrays";
 import { BROWSER_ACTION_QUERY_PARAM } from "@hexclave/shared/dist/utils/browser-action-snippets";
 import { decodeBase32, decodeBase64, encodeBase32, encodeBase64 } from "@hexclave/shared/dist/utils/bytes";
 import { scrambleDuringCompileTime } from "@hexclave/shared/dist/utils/compile-time";
@@ -25,7 +26,7 @@ import { isBrowserLike } from "@hexclave/shared/dist/utils/env";
 import { HexclaveAssertionError, HexclaveSetupError, captureError, throwErr } from "@hexclave/shared/dist/utils/errors";
 import { parseJson } from "@hexclave/shared/dist/utils/json";
 import { DependenciesMap } from "@hexclave/shared/dist/utils/maps";
-import { ProviderType } from "@hexclave/shared/dist/utils/oauth";
+import { ProviderType, allProviders } from "@hexclave/shared/dist/utils/oauth";
 import { deepPlainEquals, omit } from "@hexclave/shared/dist/utils/objects";
 import { neverResolve, runAsynchronously, wait } from "@hexclave/shared/dist/utils/promises";
 import { suspend, use } from "@hexclave/shared/dist/utils/react";
@@ -35,7 +36,7 @@ import { Store } from "@hexclave/shared/dist/utils/stores";
 import { deindent, mergeScopeStrings } from "@hexclave/shared/dist/utils/strings";
 import type { TurnstileAction } from "@hexclave/shared/dist/utils/turnstile";
 import { BotChallengeExecutionFailedError, BotChallengeUserCancelledError, withBotChallengeFlow } from "@hexclave/shared/dist/utils/turnstile-flow";
-import { createUrlIfValid, getRelativePart, isRelative } from "@hexclave/shared/dist/utils/urls";
+import { createUrlIfValid, getRelativePart, isRelative, urlString } from "@hexclave/shared/dist/utils/urls";
 import { generateUuid } from "@hexclave/shared/dist/utils/uuids";
 import * as tanstackStartServerContext from "@hexclave/tanstack-start/tanstack-start-server-context"; // THIS_LINE_PLATFORM tanstack-start
 import { WebAuthnError, startAuthentication, startRegistration } from "@simplewebauthn/browser";
@@ -59,6 +60,7 @@ import { scopePasskeyAuthenticationToHostname, scopePasskeyRegistrationToHostnam
 import { TeamPermission } from "../../permissions";
 import { AdminOwnedProject, AdminProjectUpdateOptions, Project, adminProjectCreateOptionsToCrud } from "../../projects";
 import { EditableTeamMemberProfile, ListTeamsOptions, ReceivedTeamInvitation, SentTeamInvitation, Team, TeamCreateOptions, TeamList, TeamUpdateOptions, TeamUser, teamCreateOptionsToCrud, teamListFromCrud, teamUpdateOptionsToCrud } from "../../teams";
+import { createTeamIdentityMethods, readTeamSsoProvider } from "../../teams/identity";
 import { buildCliAuthConfirmUrl, getHostedHandlerUrl, isHostedHandlerUrlForProject, resolveHandlerUrls } from "../../url-targets";
 import { ActiveSession, Auth, BaseUser, CurrentUser, InternalUserExtra, OAuthProvider, ProjectCurrentUser, SyncedPartialUser, TokenPartialUser, UserExtra, UserUpdateOptions, userUpdateOptionsToCrud, withUserDestructureGuard } from "../../users";
 import { StackClientApp, StackClientAppConstructorOptions, StackClientAppJson } from "../interfaces/client-app";
@@ -577,10 +579,9 @@ export class _HexclaveClientAppImplIncomplete<HasTokenStore extends boolean, Pro
     }
   );
 
-  private readonly _userApiKeysCache = createCacheBySession<[], UserApiKeysCrud['Client']['Read'][]>(
-    async (session) => {
-      const results = await this._interface.listProjectApiKeys({ user_id: 'me' }, session, "client");
-      return results as UserApiKeysCrud['Client']['Read'][];
+  private readonly _userApiKeysCache = createCacheBySession<[string | undefined], UserApiKeysCrud['Client']['Read'][]>(
+    async (session, [memberTeamId]) => {
+      return await this._interface.listProjectApiKeys({ user_id: 'me', member_team_id: memberTeamId }, session, "client");
     }
   );
 
@@ -2112,10 +2113,14 @@ export class _HexclaveClientAppImplIncomplete<HasTokenStore extends boolean, Pro
     return {
       id: crud.id,
       description: crud.description,
-      expiresAt: crud.expires_at_millis ? new Date(crud.expires_at_millis) : undefined,
+      expiresAt: crud.expires_at_millis != null ? new Date(crud.expires_at_millis) : undefined,
       manuallyRevokedAt: crud.manually_revoked_at_millis ? new Date(crud.manually_revoked_at_millis) : null,
       createdAt: new Date(crud.created_at_millis),
-      ...(crud.type === "team" ? { type: "team", teamId: crud.team_id } : { type: "user", userId: crud.user_id }),
+      ...(crud.type === "team" ? { type: "team", teamId: crud.team_id } : {
+        type: "user",
+        userId: crud.user_id,
+        ...(crud.member_team_id != null && { memberTeamId: crud.member_team_id }),
+      }),
       value: typeof crud.value === "string" ? crud.value : {
         lastFour: crud.value.last_four,
       },
@@ -2150,7 +2155,7 @@ export class _HexclaveClientAppImplIncomplete<HasTokenStore extends boolean, Pro
         if (crud.type === "team") {
           await this._teamApiKeysCache.refresh([session, crud.team_id]);
         } else {
-          await this._userApiKeysCache.refresh([session]);
+          await this._userApiKeysCache.refresh([session, crud.member_team_id]);
         }
       },
     };
@@ -2173,6 +2178,10 @@ export class _HexclaveClientAppImplIncomplete<HasTokenStore extends boolean, Pro
       clientMetadata: crud.client_metadata,
       clientReadOnlyMetadata: crud.client_read_only_metadata,
       ...this._createCustomer(crud.id, "team", session),
+      ...createTeamIdentityMethods(crud.id, async (path, init, access) => {
+        const userSession = access?.tokenStore === undefined ? session : await app._getSession(access.tokenStore);
+        return await app._interface.sendClientRequest(path, init, userSession);
+      }, app),
       async inviteUser(options: { email: string, callbackUrl?: string }) {
         await app._interface.sendTeamInvitation({
           teamId: crud.id,
@@ -2824,14 +2833,14 @@ export class _HexclaveClientAppImplIncomplete<HasTokenStore extends boolean, Pro
         return results.map((crud) => app._clientNotificationCategoryFromCrud(crud, session));
       },
       // IF_PLATFORM react-like
-      useApiKeys() {
-        const result = useAsyncCache(app._userApiKeysCache, [session] as const, "user.useApiKeys()");
+      useApiKeys(options?: { memberTeamId: string }) {
+        const result = useAsyncCache(app._userApiKeysCache, [session, options?.memberTeamId] as const, "user.useApiKeys()");
         return result.map((crud) => app._clientApiKeyFromCrud(session, crud));
       },
       // END_PLATFORM
 
-      async listApiKeys() {
-        const results = await app._interface.listProjectApiKeys({ user_id: 'me' }, session, "client");
+      async listApiKeys(options?: { memberTeamId: string }) {
+        const results = await app._interface.listProjectApiKeys({ user_id: 'me', member_team_id: options?.memberTeamId }, session, "client");
         return results.map((crud) => app._clientApiKeyFromCrud(session, crud));
       },
 
@@ -2841,7 +2850,7 @@ export class _HexclaveClientAppImplIncomplete<HasTokenStore extends boolean, Pro
           session,
           "client",
         );
-        await app._userApiKeysCache.refresh([session]);
+        await app._userApiKeysCache.refresh([session, result.member_team_id]);
         return app._clientApiKeyFromCrud(session, result);
       },
 
@@ -3984,7 +3993,12 @@ export class _HexclaveClientAppImplIncomplete<HasTokenStore extends boolean, Pro
     return res;
   }
 
-  async signInWithOAuth(provider: ProviderType, options?: {
+  async getTeamSsoProvider(providerId: string) {
+    const response = await this._interface.sendClientRequest(urlString`/teams/sso-provider?provider_id=${providerId}`, { method: "GET" }, null);
+    return await readTeamSsoProvider(response);
+  }
+
+  async signInWithOAuth(provider: string, options?: {
     returnTo?: string,
   }) {
     if (typeof window === "undefined") {
@@ -4011,7 +4025,7 @@ export class _HexclaveClientAppImplIncomplete<HasTokenStore extends boolean, Pro
         errorRedirectUrl: constructRedirectUrl(this._getUrls().error, "errorRedirectUrl"),
         afterCallbackRedirectUrl,
         type: "authenticate",
-        providerScope: this._oauthScopesOnSignIn[provider]?.join(" "),
+        providerScope: typedIncludes(allProviders, provider) ? this._oauthScopesOnSignIn[provider]?.join(" ") : undefined,
         codeChallenge,
         state,
         botChallenge: this._toInterfaceBotChallengeInput(challenge),

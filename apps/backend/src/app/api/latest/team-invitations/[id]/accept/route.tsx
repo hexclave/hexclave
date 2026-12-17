@@ -1,3 +1,4 @@
+import { StatusError } from "@hexclave/shared/dist/utils/errors";
 import { teamMembershipsCrudHandlers } from "@/app/api/latest/team-memberships/crud";
 import { logUserRestrictedInBackground } from "@/lib/compliance-events";
 import { getItemQuantityForCustomer } from "@/lib/payments/customer-data";
@@ -159,6 +160,7 @@ export const POST = createSmartRouteHandler({
           tenancy: auth.tenancy,
           team_id: invitationData.team_id,
           user_id: userId,
+          allowedErrorTypes: [StatusError],
           data: {},
         });
       }

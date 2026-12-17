@@ -1,3 +1,4 @@
+import { ensureTeamSso } from "@/lib/team-identity-access";
 import { SubscriptionStatus } from "@/generated/prisma/client";
 import { customerOwnsProduct, ensureCustomerExists, ensureProductIdOrInlineProduct, isActiveSubscription } from "@/lib/payments";
 import { bulldozerWriteSubscription } from "@/lib/payments/bulldozer-dual-write";
@@ -50,6 +51,7 @@ export const DELETE = createSmartRouteHandler({
         }
       } else if (params.customer_type === "team") {
         const prisma = await getPrismaClientForTenancy(auth.tenancy);
+        await ensureTeamSso({ type: "client", tenancy: auth.tenancy, user: currentUser, refreshTokenId: fullReq.auth?.refreshTokenId }, params.customer_id, prisma);
         await ensureUserTeamPermissionExists(prisma, {
           tenancy: auth.tenancy,
           teamId: params.customer_id,

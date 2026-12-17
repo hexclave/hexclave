@@ -1,3 +1,4 @@
+import { StatusError } from "@hexclave/shared/dist/utils/errors";
 import { teamMembershipsCrudHandlers } from "@/app/api/latest/team-memberships/crud";
 import { logUserRestrictedInBackground } from "@/lib/compliance-events";
 import { sendEmailFromDefaultTemplate } from "@/lib/emails";
@@ -131,6 +132,7 @@ export const teamInvitationCodeHandler = createVerificationCodeHandler({
         tenancy,
         team_id: data.team_id,
         user_id: user.id,
+        allowedErrorTypes: [StatusError],
         data: {},
       });
     }

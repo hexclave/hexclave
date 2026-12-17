@@ -78,6 +78,7 @@ export const POST = createSmartRouteHandler({
         customerType: req.body.customer_type,
         customerId: req.body.customer_id,
         user: fullReq.auth?.user,
+        refreshTokenId: fullReq.auth?.refreshTokenId,
         tenancy,
         forbiddenMessage: "Clients can only create purchase URLs for their own user or teams they have admin access to.",
       });

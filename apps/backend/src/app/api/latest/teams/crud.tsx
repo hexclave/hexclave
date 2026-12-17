@@ -1,3 +1,4 @@
+import { ensureTeamSso, inaccessibleTeamIds } from "@/lib/team-identity-access";
 import { recordExternalDbSyncDeletion, recordExternalDbSyncTeamInvitationDeletionsForTeam, recordExternalDbSyncTeamMemberDeletionsForTeam, recordExternalDbSyncTeamPermissionDeletionsForTeam, withExternalDbSyncUpdate } from "@/lib/external-db-sync";
 import { bulldozerWriteSubscription } from "@/lib/payments/bulldozer-dual-write";
 import { createFreePlanSubscriptionRow } from "@/lib/payments/ensure-free-plan";
@@ -87,6 +88,9 @@ export const teamsCrudHandlers = createLazyProxy(() => createCrudHandlers(teamsC
   paramsSchema: yupObject({
     team_id: yupString().uuid().defined(),
   }),
+  onPrepare: async ({ auth, params }) => {
+    if (params.team_id) await ensureTeamSso(auth, params.team_id);
+  },
   onCreate: async ({ query, auth, data }) => {
     let addUserId = data.creator_user_id;
 
@@ -417,17 +421,24 @@ export const teamsCrudHandlers = createLazyProxy(() => createCrudHandlers(teamsC
       take: (limit ?? maxUnpaginatedListSize) + 1,
     });
 
+    // Preserve a way to discover and sign into a locked team, without
+    // exposing application metadata to an unverified session.
+    const denied = await inaccessibleTeamIds(prisma.$primary(), auth, db.map(t => t.teamId));
+    const forSession = (team: typeof db[number]) => {
+      const result = teamPrismaToCrud(team);
+      return denied.has(team.teamId) ? { ...result, client_metadata: null, client_read_only_metadata: null, server_metadata: null } : result;
+    };
     if (limit == null) {
       if (db.length > maxUnpaginatedListSize) {
         throw new StatusError(StatusError.BadRequest, `More than ${maxUnpaginatedListSize} teams match this request, which is too many to return without pagination. Set \`limit\` (at most ${maxListPageSize}) and pass each response's \`pagination.next_cursor\` as \`cursor\` to fetch the rest, or narrow the results with \`query\` or \`user_id\`.`);
       }
       return {
-        items: db.map(teamPrismaToCrud),
+        items: db.map(forSession),
         is_paginated: false,
       };
     }
 
-    const items = db.slice(0, limit).map(teamPrismaToCrud);
+    const items = db.slice(0, limit).map(forSession);
     const hasMore = db.length > limit;
 
     return {

@@ -1,5 +1,9 @@
 import { listPermissions } from "@/lib/permissions";
+import { ensureTeamMembershipExists, lockTeamForUpdate } from "@/lib/request-checks";
+import { eligibleKeyOwner } from "@/lib/team-identity-access";
+import { ensureTeamSso, isManagedMemberActive } from "@/lib/team-identity";
 import { Tenancy } from "@/lib/tenancies";
+import { PrismaTransaction } from "@/lib/types";
 import { getPrismaClientForTenancy, retryTransaction } from "@/prisma-client";
 import { createCrudHandlers } from "@/route-handlers/crud-handler";
 import { SmartRequestAuth } from "@/route-handlers/smart-request";
@@ -29,17 +33,18 @@ async function throwIfFeatureDisabled(tenancy: Tenancy, type: "team" | "user") {
 }
 
 async function ensureUserCanManageApiKeys(
-  auth: Pick<SmartRequestAuth, "user" | "type" | "tenancy">,
+  tx: PrismaTransaction,
+  auth: Pick<SmartRequestAuth, "user" | "type" | "tenancy" | "refreshTokenId">,
   options: {
     userId?: string,
     teamId?: string,
+    memberTeamId?: string,
+    creating?: boolean,
   },
 ) {
   if (options.userId !== undefined && options.teamId !== undefined) {
     throw new StatusError(StatusError.BadRequest, "Cannot provide both userId and teamId");
   }
-
-  const prisma = await getPrismaClientForTenancy(auth.tenancy);
 
   if (auth.type === "client") {
     if (!auth.user) {
@@ -56,29 +61,39 @@ async function ensureUserCanManageApiKeys(
 
     // Check team API key permissions
     if (options.teamId !== undefined) {
-      const userId = auth.user.id;
-      const hasManageApiKeysPermission = await retryTransaction(prisma, async (tx) => {
-        const permissions = await listPermissions(tx, {
-          scope: 'team',
-          tenancy: auth.tenancy,
-          teamId: options.teamId,
-          userId,
-          permissionId: '$manage_api_keys',
-          recursive: true,
-        });
-        return permissions.length > 0;
+      const permissions = await listPermissions(tx, {
+        scope: 'team',
+        tenancy: auth.tenancy,
+        teamId: options.teamId,
+        userId: auth.user.id,
+        permissionId: '$manage_api_keys',
+        recursive: true,
       });
 
-      if (!hasManageApiKeysPermission) {
+      if (permissions.length === 0) {
         // We return 404 here to not leak the existence of the team
         throw new KnownErrors.ApiKeyNotFound();
       }
+      await ensureTeamSso(auth, options.teamId, tx);
     }
-    return true;
+  }
+
+  if (options.memberTeamId !== undefined) {
+    if (options.userId === undefined) {
+      throw new KnownErrors.SchemaError("user_id is required for membership API keys");
+    }
+    if (options.creating) {
+      await lockTeamForUpdate(tx, { tenancyId: auth.tenancy.id, teamId: options.memberTeamId });
+    }
+    await ensureTeamMembershipExists(tx, { tenancyId: auth.tenancy.id, teamId: options.memberTeamId, userId: options.userId });
+    await ensureTeamSso(auth, options.memberTeamId, tx);
+    if (options.creating && auth.type !== "client" && !await isManagedMemberActive(tx, auth.tenancy, options.memberTeamId, options.userId)) {
+      throw new KnownErrors.TeamMembershipNotFound(options.memberTeamId, options.userId);
+    }
   }
 }
 
-async function parseTypeAndParams(options: { type: "user" | "team", params: { user_id?: string, team_id?: string } }) {
+async function parseTypeAndParams(options: { type: "user" | "team", params: { user_id?: string, team_id?: string, member_team_id?: string } }) {
   let userId: string | undefined;
   let teamId: string | undefined;
 
@@ -94,7 +109,22 @@ async function parseTypeAndParams(options: { type: "user" | "team", params: { us
     teamId = options.params.team_id;
   }
 
-  return { userId, teamId };
+  return { userId, teamId, memberTeamId: options.params.member_team_id };
+}
+
+async function getApiKeyForManagement(tx: PrismaTransaction, auth: SmartRequestAuth, type: "user" | "team", keyId: string) {
+  const apiKey = await tx.projectApiKey.findUnique({
+    where: { tenancyId_id: { tenancyId: auth.tenancy.id, id: keyId } },
+  });
+  if (apiKey == null || (type === "user" ? apiKey.projectUserId == null : apiKey.teamId == null)) {
+    throw new KnownErrors.ApiKeyNotFound();
+  }
+  await ensureUserCanManageApiKeys(tx, auth, {
+    userId: apiKey.projectUserId ?? undefined,
+    teamId: apiKey.teamId ?? undefined,
+    memberTeamId: apiKey.memberTeamId ?? undefined,
+  });
+  return apiKey;
 }
 
 
@@ -139,6 +169,7 @@ async function prismaToCrud<Type extends "user" | "team">(prisma: ProjectApiKey,
     }),
     ...(type === "user" ? {
       user_id: prisma.projectUserId!,
+      ...(prisma.memberTeamId != null && { member_team_id: prisma.memberTeamId }),
       type: "user",
     } : {
       team_id: prisma.teamId!,
@@ -161,6 +192,7 @@ function createApiKeyHandlers<Type extends "user" | "team">(type: Type) {
           type: clientOrHigherAuthTypeSchema,
           tenancy: adaptSchema.defined(),
           user: adaptSchema.optional(),
+          refreshTokenId: adaptSchema.optional(),
           project: adaptSchema.defined(),
         }).defined(),
         url: yupString().defined(),
@@ -174,11 +206,7 @@ function createApiKeyHandlers<Type extends "user" | "team">(type: Type) {
       }),
       handler: async ({ url, auth, body }) => {
         await throwIfFeatureDisabled(auth.tenancy, type);
-        const { userId, teamId } = await parseTypeAndParams({ type, params: body });
-        await ensureUserCanManageApiKeys(auth, {
-          userId,
-          teamId,
-        });
+        const owner = await parseTypeAndParams({ type, params: body });
         // to make it easier to scan, we want our API key to have a very specific format
         // for example, for GitHub secret scanning: https://docs.github.com/en/code-security/secret-scanning/secret-scanning-partnership-program/secret-scanning-partner-program
         /*
@@ -206,18 +234,22 @@ function createApiKeyHandlers<Type extends "user" | "team">(type: Type) {
 
         const prisma = await getPrismaClientForTenancy(auth.tenancy);
 
-        const apiKey = await prisma.projectApiKey.create({
-          data: {
-            id: apiKeyId,
-            description: body.description,
-            secretApiKey,
-            isPublic,
-            expiresAt: body.expires_at_millis ? new Date(body.expires_at_millis) : undefined,
-            createdAt: new Date(),
-            projectUserId: userId,
-            teamId: teamId,
-            tenancyId: auth.tenancy.id,
-          },
+        const apiKey = await retryTransaction(prisma, async (tx) => {
+          await ensureUserCanManageApiKeys(tx, auth, { ...owner, creating: true });
+          return await tx.projectApiKey.create({
+            data: {
+              id: apiKeyId,
+              description: body.description,
+              secretApiKey,
+              isPublic,
+              expiresAt: body.expires_at_millis != null ? new Date(body.expires_at_millis) : undefined,
+              createdAt: new Date(),
+              projectUserId: owner.userId,
+              teamId: owner.teamId,
+              memberTeamId: owner.memberTeamId,
+              tenancyId: auth.tenancy.id,
+            },
+          });
         });
 
 
@@ -241,7 +273,10 @@ function createApiKeyHandlers<Type extends "user" | "team">(type: Type) {
           project: adaptSchema.defined(),
           tenancy: adaptSchema.defined(),
         }).defined(),
-        body: yupObject({
+        body: type === "user" ? yupObject({
+          api_key: yupString().defined(),
+          member_team_id: yupString().uuid().optional().meta({ openapiField: { description: "Expected team for a membership key. Omit to accept only unrestricted user keys." } }),
+        }).defined() : yupObject({
           api_key: yupString().defined(),
         }).defined(),
       }),
@@ -252,12 +287,19 @@ function createApiKeyHandlers<Type extends "user" | "team">(type: Type) {
       }),
       handler: async ({ auth, body }) => {
         await throwIfFeatureDisabled(auth.tenancy, type);
-        const prisma = await getPrismaClientForTenancy(auth.tenancy);
-
+        const prisma = (await getPrismaClientForTenancy(auth.tenancy)).$primary();
+        const { member_team_id: memberTeamId }: { api_key: string, member_team_id?: string } = body;
         const apiKey = await prisma.projectApiKey.findUnique({
           where: {
             tenancyId: auth.tenancy.id,
             secretApiKey: body.api_key,
+            memberTeamId: memberTeamId ?? null,
+            member: memberTeamId == null ? undefined : {
+              is: {
+                teamId: memberTeamId,
+                projectUser: eligibleKeyOwner(auth.tenancy),
+              },
+            },
           },
         });
 
@@ -281,6 +323,10 @@ function createApiKeyHandlers<Type extends "user" | "team">(type: Type) {
           throw new KnownErrors.ApiKeyExpired();
         }
 
+        if (apiKey.memberTeamId != null && (apiKey.projectUserId == null || !await isManagedMemberActive(prisma, auth.tenancy, apiKey.memberTeamId, apiKey.projectUserId))) {
+          throw new KnownErrors.ApiKeyNotFound();
+        }
+
         return {
           statusCode: 200,
           bodyType: "json",
@@ -296,24 +342,22 @@ function createApiKeyHandlers<Type extends "user" | "team">(type: Type) {
         }),
         querySchema: type === 'user' ? yupObject({
           user_id: userIdOrMeSchema.optional().meta({ openapiField: { onlyShowInOperations: ['List'] } }),
+          member_team_id: yupString().uuid().optional().meta({ openapiField: { onlyShowInOperations: ['List'], description: "List personal keys for this membership instead of unrestricted user keys." } }),
         }) : yupObject({
           team_id: yupString().uuid().defined().meta({ openapiField: { onlyShowInOperations: ['List'] } }),
         }),
 
         onList: async ({ auth, query }) => {
           await throwIfFeatureDisabled(auth.tenancy, type);
-          const { userId, teamId } = await parseTypeAndParams({ type, params: query });
-          await ensureUserCanManageApiKeys(auth, {
-            userId,
-            teamId,
-          });
-
-          const prisma = await getPrismaClientForTenancy(auth.tenancy);
+          const owner = await parseTypeAndParams({ type, params: query });
+          const prisma = (await getPrismaClientForTenancy(auth.tenancy)).$primary();
+          await ensureUserCanManageApiKeys(prisma, auth, owner);
           const apiKeys = await prisma.projectApiKey.findMany({
             where: {
               tenancyId: auth.tenancy.id,
-              projectUserId: userId,
-              teamId: teamId,
+              projectUserId: owner.userId,
+              teamId: owner.teamId,
+              memberTeamId: owner.memberTeamId ?? null,
             },
             orderBy: {
               createdAt: 'desc',
@@ -326,53 +370,17 @@ function createApiKeyHandlers<Type extends "user" | "team">(type: Type) {
           };
         },
 
-        onRead: async ({ auth, query, params }) => {
+        onRead: async ({ auth, params }) => {
           await throwIfFeatureDisabled(auth.tenancy, type);
-
-          const prisma = await getPrismaClientForTenancy(auth.tenancy);
-
-          const apiKey = await prisma.projectApiKey.findUnique({
-            where: {
-              tenancyId_id: {
-                tenancyId: auth.tenancy.id,
-                id: params.api_key_id,
-              }
-            },
-          });
-
-          if (!apiKey) {
-            throw new KnownErrors.ApiKeyNotFound();
-          }
-          await ensureUserCanManageApiKeys(auth, {
-            userId: apiKey.projectUserId ?? undefined,
-            teamId: apiKey.teamId ?? undefined,
-          });
-
+          const prisma = (await getPrismaClientForTenancy(auth.tenancy)).$primary();
+          const apiKey = await getApiKeyForManagement(prisma, auth, type, params.api_key_id);
           return await prismaToCrud(apiKey, type, false);
         },
 
-        onUpdate: async ({ auth, data, params, query }) => {
+        onUpdate: async ({ auth, data, params }) => {
           await throwIfFeatureDisabled(auth.tenancy, type);
-
-          const prisma = await getPrismaClientForTenancy(auth.tenancy);
-
-          const existingApiKey = await prisma.projectApiKey.findUnique({
-            where: {
-              tenancyId_id: {
-                tenancyId: auth.tenancy.id,
-                id: params.api_key_id,
-              }
-            },
-          });
-
-          if (!existingApiKey) {
-            throw new KnownErrors.ApiKeyNotFound();
-          }
-
-          await ensureUserCanManageApiKeys(auth, {
-            userId: existingApiKey.projectUserId ?? undefined,
-            teamId: existingApiKey.teamId ?? undefined,
-          });
+          const prisma = (await getPrismaClientForTenancy(auth.tenancy)).$primary();
+          const existingApiKey = await getApiKeyForManagement(prisma, auth, type, params.api_key_id);
 
           // Update the API key
           const updatedApiKey = await prisma.projectApiKey.update({

@@ -1,6 +1,8 @@
-import { recordExternalDbSyncDeletion, recordExternalDbSyncTeamPermissionDeletionsForTeamMember, withExternalDbSyncUpdate } from "@/lib/external-db-sync";
+import { removeManagedMembership } from "@/lib/team-identity";
+import { ensureManualEnrollmentAllowed, ensureTeamSso } from "@/lib/team-identity-access";
+import { withExternalDbSyncUpdate } from "@/lib/external-db-sync";
 import { grantDefaultTeamPermissions } from "@/lib/permissions";
-import { ensureTeamExists, ensureTeamMembershipDoesNotExist, ensureTeamMembershipExists, ensureUserExists, ensureUserTeamPermissionExists } from "@/lib/request-checks";
+import { lockTeamForUpdate, ensureTeamMembershipDoesNotExist, ensureTeamMembershipExists, ensureUserExists, ensureUserTeamPermissionExists } from "@/lib/request-checks";
 import { Tenancy } from "@/lib/tenancies";
 import { PrismaTransaction } from "@/lib/types";
 import { sendTeamMembershipCreatedWebhook, sendTeamMembershipDeletedWebhook, sendTeamPermissionCreatedWebhook } from "@/lib/webhooks";
@@ -43,6 +45,10 @@ export async function addUserToTeam(tx: PrismaTransaction, options: {
 
 
 export const teamMembershipsCrudHandlers = createLazyProxy(() => createCrudHandlers(teamMembershipsCrud, {
+  onPrepare: async ({ auth, params }) => {
+    const teamId = params.team_id;
+    if (teamId) await ensureTeamSso(auth, teamId);
+  },
   paramsSchema: yupObject({
     team_id: yupString().uuid().defined(),
     user_id: userIdOrMeSchema.defined(),
@@ -55,11 +61,12 @@ export const teamMembershipsCrudHandlers = createLazyProxy(() => createCrudHandl
         userId: params.user_id,
       });
 
-      await ensureTeamExists(tx, {
+      await lockTeamForUpdate(tx, {
         tenancyId: auth.tenancy.id,
         teamId: params.team_id,
       });
 
+      await ensureManualEnrollmentAllowed(tx, auth.tenancy.id, params.team_id);
       await ensureTeamMembershipDoesNotExist(tx, {
         tenancyId: auth.tenancy.id,
         teamId: params.team_id,
@@ -149,30 +156,7 @@ export const teamMembershipsCrudHandlers = createLazyProxy(() => createCrudHandl
         userId: params.user_id,
       });
 
-      await recordExternalDbSyncTeamPermissionDeletionsForTeamMember(tx, {
-        tenancyId: auth.tenancy.id,
-        projectUserId: params.user_id,
-        teamId: params.team_id,
-      });
-
-      await recordExternalDbSyncDeletion(tx, {
-        tableName: "TeamMember",
-        tenancyId: auth.tenancy.id,
-        projectUserId: params.user_id,
-        teamId: params.team_id,
-      });
-
-      await tx.teamMember.delete({
-        where: {
-          tenancyId_projectUserId_teamId: {
-            tenancyId: auth.tenancy.id,
-            projectUserId: params.user_id,
-            teamId: params.team_id,
-          },
-        },
-      });
-
-      await enqueueWorkflowEvent(tx, { tenancy: auth.tenancy, type: "team_membership.deleted", payload: { team_id: params.team_id, user_id: params.user_id } });
+      await removeManagedMembership(tx, auth.tenancy, params.team_id, params.user_id);
     });
 
     runAsynchronouslyAndWaitUntil(sendTeamMembershipDeletedWebhook({

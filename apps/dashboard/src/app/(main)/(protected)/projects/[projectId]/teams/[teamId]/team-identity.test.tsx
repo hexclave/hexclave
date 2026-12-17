@@ -1,0 +1,137 @@
+// @vitest-environment jsdom
+
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { TeamIdentitySection } from "./team-identity";
+import type { TeamIdentity } from "./team-identity-api";
+
+const adminApp = vi.hoisted(() => ({ projectId: "project/1" }));
+const request = vi.hoisted(() => vi.fn<[app: object, path: string, init: RequestInit], Promise<Response>>());
+vi.mock("../../use-admin-app", () => ({ useAdminApp: () => adminApp }));
+vi.mock("@/lib/hexclave-app-internals", () => ({ sendInternalAdminRequest: request }));
+vi.mock("@/components/router", () => ({ useRouterConfirm: () => ({ setNeedConfirm: vi.fn() }) }));
+vi.mock("@/components/link", () => ({ StyledLink: "a" }));
+
+const scrollIntoView = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollIntoView");
+beforeAll(() => {
+  Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: vi.fn() });
+});
+afterAll(() => {
+  if (scrollIntoView == null) Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+  else Object.defineProperty(HTMLElement.prototype, "scrollIntoView", scrollIntoView);
+});
+afterEach(() => {
+  cleanup();
+  request.mockReset();
+});
+
+const path = "/teams/team%2F1/identity";
+const settings: TeamIdentity = {
+  provider_id: "company",
+  provider_changed: false,
+  require_sso: false,
+  auto_join: false,
+  default_permission_ids: [],
+  available_permission_ids: ["reader"],
+  available_providers: [{ id: "company", display_name: "Company" }],
+  scim_enabled: false,
+  scim_base_url: "https://example.com/scim/v2",
+};
+
+function openSettings(overrides: Partial<TeamIdentity> = {}) {
+  request.mockResolvedValueOnce(Response.json({ ...settings, ...overrides }));
+  render(<TeamIdentitySection team={{ id: "team/1", displayName: "Example" }} />);
+}
+
+async function chooseProvider(name: string) {
+  fireEvent.keyDown(await screen.findByRole("combobox"), { key: "Enter" });
+  fireEvent.click(await screen.findByRole("option", { name }));
+}
+
+async function confirm(label: string) {
+  const dialog = within(await screen.findByRole("dialog"));
+  const button = dialog.getByRole("button", { name: label });
+  expect(button.hasAttribute("disabled")).toBe(true);
+  fireEvent.click(dialog.getByRole("checkbox"));
+  fireEvent.click(button);
+}
+
+describe("Team identity settings", () => {
+  it("saves only the selected policy after confirming the access change", async () => {
+    openSettings({ provider_id: null });
+    await chooseProvider("Company (company)");
+    expect(request).toHaveBeenCalledWith(adminApp, path, { method: "GET" });
+    expect(screen.getByRole("link", { name: "Auth Methods" }).getAttribute("href")).toBe("/projects/project%2F1/auth-methods");
+    fireEvent.click(screen.getByRole("switch", { name: "Require SSO" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Auto-join" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "reader" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByText(/revokes existing team membership API keys/)).toBeTruthy();
+    expect(request).toHaveBeenCalledTimes(1);
+    const policy = { provider_id: "company", require_sso: true, auto_join: true, default_permission_ids: ["reader"] };
+    request.mockResolvedValueOnce(Response.json({ ...settings, ...policy }));
+    await confirm("Save policy");
+    await screen.findByRole("button", { name: "Enable SCIM" });
+    expect(request).toHaveBeenLastCalledWith(adminApp, path, expect.objectContaining({ method: "PUT", body: JSON.stringify(policy) }));
+  });
+
+  it("clears flags and permissions when disconnecting", async () => {
+    openSettings({ require_sso: true, auto_join: true, default_permission_ids: ["reader"] });
+    await chooseProvider("Not connected");
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    request.mockResolvedValueOnce(Response.json({ ...settings, provider_id: null }));
+    await confirm("Disconnect provider");
+    await screen.findByText(/Connect and save an OIDC provider/);
+    expect(request).toHaveBeenLastCalledWith(adminApp, path, expect.objectContaining({
+      method: "PUT", body: JSON.stringify({ provider_id: null, require_sso: false, auto_join: false, default_permission_ids: [] }),
+    }));
+  });
+
+  it("requires an explicit trust decision for a changed issuer or client ID", async () => {
+    openSettings({ provider_changed: true, scim_enabled: true });
+    fireEvent.click(await screen.findByRole("button", { name: "Reapprove provider" }));
+    expect(await screen.findByText(/revokes the SCIM token and deletes the directory/)).toBeTruthy();
+    request.mockResolvedValueOnce(Response.json(settings));
+    await confirm("Reapprove provider");
+    await screen.findByRole("button", { name: "Enable SCIM" });
+    expect(request).toHaveBeenLastCalledWith(adminApp, path, expect.objectContaining({ method: "PUT", body: expect.stringContaining('"confirm_provider_change":true') }));
+  });
+
+  it("keeps the confirmed policy unchanged when the provider is already assigned", async () => {
+    openSettings({ provider_id: null });
+    await chooseProvider("Company (company)");
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    request.mockResolvedValueOnce(new Response(null, { status: 409 }));
+    await confirm("Save policy");
+    expect(await screen.findByText(/already belong to another team/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(await screen.findByText(/Connect and save an OIDC provider/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Discard" })).toBeTruthy();
+  });
+
+  it("shows each token only once and confirms before clearing the directory", async () => {
+    openSettings({ auto_join: true });
+    for (const label of ["Enable SCIM", "Rotate token"]) {
+      const token = `test-${label}`;
+      fireEvent.click(await screen.findByRole("button", { name: label }));
+      request.mockResolvedValueOnce(Response.json({ token }));
+      await confirm(label);
+      expect(request).toHaveBeenLastCalledWith(adminApp, `${path}/scim-token`, { method: "POST" });
+      const field = await screen.findByDisplayValue(token);
+      expect(field.getAttribute("type")).toBe("password");
+      fireEvent.click(screen.getByRole("button", { name: "I’ve saved the token" }));
+      await waitFor(() => expect(screen.queryByDisplayValue(token)).toBeNull());
+    }
+    const autoJoin = screen.getByRole("switch", { name: "Auto-join" });
+    expect(autoJoin.getAttribute("aria-checked")).toBe("false");
+    expect(autoJoin.hasAttribute("disabled")).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Revoke token" }));
+    expect(await screen.findByText(/Existing team memberships are kept/)).toBeTruthy();
+    request.mockResolvedValueOnce(Response.json({}));
+    await confirm("Revoke token");
+    await screen.findByRole("button", { name: "Enable SCIM" });
+    expect(autoJoin.hasAttribute("disabled")).toBe(false);
+    expect(autoJoin.getAttribute("aria-checked")).toBe("false");
+    expect(request).toHaveBeenLastCalledWith(adminApp, `${path}/scim-token`, { method: "DELETE" });
+  });
+});

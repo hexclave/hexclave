@@ -71,6 +71,7 @@ export const GET = createSmartRouteHandler({
         customerType: req.params.customer_type,
         customerId: req.params.customer_id,
         user: fullReq.auth?.user,
+        refreshTokenId: fullReq.auth?.refreshTokenId,
         tenancy: req.auth.tenancy,
         forbiddenMessage: "Clients can only access their own user or team items.",
       });

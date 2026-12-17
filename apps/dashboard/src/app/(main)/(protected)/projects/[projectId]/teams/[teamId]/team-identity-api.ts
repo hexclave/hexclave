@@ -1,0 +1,63 @@
+import { sendInternalAdminRequest } from "@/lib/hexclave-app-internals";
+import { yupArray, yupBoolean, yupObject, yupString } from "@hexclave/shared/dist/schema-fields";
+import type { InferType } from "yup";
+
+const identitySchema = yupObject({
+  provider_id: yupString().nullable().defined(),
+  provider_changed: yupBoolean().defined(),
+  require_sso: yupBoolean().defined(),
+  auto_join: yupBoolean().defined(),
+  default_permission_ids: yupArray(yupString().defined()).defined(),
+  scim_enabled: yupBoolean().defined(),
+  scim_base_url: yupString().defined().nonEmpty(),
+  available_permission_ids: yupArray(yupString().defined()).defined(),
+  available_providers: yupArray(yupObject({
+    id: yupString().defined().nonEmpty(),
+    display_name: yupString().defined(),
+  }).defined()).defined(),
+}).defined();
+
+const tokenSchema = yupObject({ token: yupString().defined().nonEmpty() }).defined();
+
+export type TeamIdentity = InferType<typeof identitySchema>;
+
+export function identityPolicy({ provider_id, require_sso, auto_join, default_permission_ids }: TeamIdentity) {
+  return { provider_id, require_sso, auto_join, default_permission_ids };
+}
+
+export function teamIdentityApi(adminApp: object, teamId: string) {
+  const path = `/teams/${encodeURIComponent(teamId)}/identity`;
+
+  async function request(url: string, options: RequestInit) {
+    const response = await sendInternalAdminRequest(adminApp, url, options);
+    if (!response.ok) {
+      throw new Error("Team identity request failed", { cause: response });
+    }
+    return response;
+  }
+
+  return {
+    async load() {
+      const response = await request(path, { method: "GET" });
+      return await identitySchema.validate(await response.json(), { strict: true });
+    },
+    async save(policy: ReturnType<typeof identityPolicy>, confirmProviderChange: boolean) {
+      const response = await request(path, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(policy.provider_id == null
+          ? { provider_id: null, require_sso: false, auto_join: false, default_permission_ids: [] }
+          : { ...policy, ...(confirmProviderChange && { confirm_provider_change: true }) }),
+      });
+      return await identitySchema.validate(await response.json(), { strict: true });
+    },
+    async issueToken() {
+      const response = await request(`${path}/scim-token`, { method: "POST" });
+      const { token } = await tokenSchema.validate(await response.json(), { strict: true });
+      return token;
+    },
+    async revokeToken() {
+      await request(`${path}/scim-token`, { method: "DELETE" });
+    },
+  };
+}
