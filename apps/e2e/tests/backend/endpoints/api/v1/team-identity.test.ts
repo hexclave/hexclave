@@ -73,13 +73,20 @@ for (const mode of ['code', 'id']) {
       accessType: 'server', method: 'PUT', body: policy,
     })).status).toBe(200);
     backendContext.set({ mailbox, userAuth: null });
-    const { userId } = await Auth.fastSignUp({ primary_email: mailbox.emailAddress, primary_email_verified: true });
     const messages = await mailbox.waitForMessagesWithSubject('join');
     const code = messages.at(-1)?.body?.text.match(/[?&]code=([a-zA-Z0-9_-]+)/)?.[1];
     expect(code).toBeTruthy();
     const accept = async () => mode === 'code'
       ? await niceBackendFetch('/api/v1/team-invitations/accept', { accessType: 'client', method: 'POST', body: { code } })
       : await niceBackendFetch(`/api/v1/team-invitations/${sendTeamInvitationResponse.body.id}/accept?user_id=me`, { accessType: 'client', method: 'POST' });
+    if (mode === 'code') {
+      expect((await accept()).status).toBe(401);
+      const check = await niceBackendFetch('/api/v1/team-invitations/accept/check-code', {
+        accessType: 'client', method: 'POST', body: { code },
+      });
+      expect(check).toMatchObject({ status: 200, body: { is_code_valid: true } });
+    }
+    const { userId } = await Auth.fastSignUp({ primary_email: mailbox.emailAddress, primary_email_verified: true });
     expect((await accept()).status).toBe(409);
     const members = await niceBackendFetch(`/api/v1/users?team_id=${teamId}`, { accessType: 'server' });
     expect(members.status).toBe(200);

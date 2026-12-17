@@ -11,11 +11,6 @@ ALTER TABLE "ProjectUserAuthorizationCode" ADD COLUMN "teamSso" JSONB;
 
 ALTER TABLE "ProjectApiKey"
     ADD COLUMN "memberTeamId" UUID,
-    -- Enforce one owner on future writes without scanning or modifying legacy keys.
-    -- Keep this separate from the membership constraints validated in the final migration.
-    ADD CONSTRAINT "ProjectApiKey_unscoped_owner_check" CHECK (
-        "memberTeamId" IS NOT NULL OR num_nonnulls("projectUserId", "teamId") = 1
-    ) NOT VALID,
     ADD CONSTRAINT "ProjectApiKey_owner_check" CHECK (
         -- Only constrain the new key type. Legacy rows may predate owner validation.
         "memberTeamId" IS NULL OR ("projectUserId" IS NOT NULL AND "teamId" IS NULL)
@@ -24,3 +19,21 @@ ALTER TABLE "ProjectApiKey"
         FOREIGN KEY ("tenancyId", "projectUserId", "memberTeamId")
         REFERENCES "TeamMember"("tenancyId", "projectUserId", "teamId")
         ON DELETE CASCADE ON UPDATE CASCADE NOT VALID;
+
+-- An unvalidated CHECK would also reject revocations of legacy keys with
+-- malformed owners. Enforce ownership only on insertion or a scope change.
+-- SPLIT_STATEMENT_SENTINEL
+-- SINGLE_STATEMENT_SENTINEL
+CREATE FUNCTION enforce_project_api_key_owner() RETURNS trigger AS $$
+BEGIN
+    IF NEW."memberTeamId" IS NULL AND num_nonnulls(NEW."projectUserId", NEW."teamId") <> 1 THEN
+        RAISE EXCEPTION 'ProjectApiKey_unscoped_owner_check: expected exactly one owner'
+            USING ERRCODE = '23514', CONSTRAINT = 'ProjectApiKey_unscoped_owner_check';
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+-- SPLIT_STATEMENT_SENTINEL
+CREATE TRIGGER project_api_key_owner_guard
+BEFORE INSERT OR UPDATE OF "projectUserId", "teamId", "memberTeamId" ON "ProjectApiKey"
+FOR EACH ROW EXECUTE FUNCTION enforce_project_api_key_owner();

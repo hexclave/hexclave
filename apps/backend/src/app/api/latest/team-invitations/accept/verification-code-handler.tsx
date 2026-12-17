@@ -72,8 +72,12 @@ export const teamInvitationCodeHandler = createVerificationCodeHandler({
 
     return codeObj;
   },
-  async validate(tenancy, _method, data, _body, user) {
-    if (!user) return;
+  async validate(tenancy, _method, data, _body, user, handlerType) {
+    // Signed-out clients can check a link, but must authenticate before claiming it.
+    if (!user) {
+      if (handlerType === 'post') throw new KnownErrors.UserAuthenticationRequired();
+      return;
+    }
     const prisma = await getPrismaClientForTenancy(tenancy);
     await checkInvitationAcceptance(prisma.$primary(), tenancy.id, data.team_id, user.id);
   },

@@ -127,7 +127,8 @@ export function createVerificationCodeHandler<
     method: Method,
     data: Data,
     body: RequestBody,
-    user: UsersCrud["Admin"]["Read"] | undefined
+    user: UsersCrud["Admin"]["Read"] | undefined,
+    handlerType: 'post' | 'check' | 'details',
   ): Promise<void>,
   handler(
     tenancy: Tenancy,
@@ -250,7 +251,7 @@ export function createVerificationCodeHandler<
       });
 
       if (options.validate) {
-        await options.validate(auth.tenancy, validatedMethod, validatedData, requestBody as any, auth.user as any);
+        await options.validate(auth.tenancy, validatedMethod, validatedData, requestBody as any, auth.user as any, handlerType);
       }
 
       switch (handlerType) {

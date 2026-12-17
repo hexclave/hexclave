@@ -56,6 +56,17 @@ export const postMigration = async (sql: Sql, ctx: Awaited<ReturnType<typeof pre
   ];
   expect(await readKeys()).toEqual(historicalKeys);
 
+  const revoked = await sql`
+    UPDATE "ProjectApiKey" SET "manuallyRevokedAt" = NOW(), "updatedAt" = NOW()
+    WHERE "tenancyId" = ${tenancyId} AND description IN ('legacy-none', 'legacy-both')
+    RETURNING "manuallyRevokedAt"
+  `;
+  expect(revoked).toHaveLength(2);
+  for (const row of revoked) expect(row.manuallyRevokedAt).not.toBeNull();
+  await expect(sql`
+    UPDATE "ProjectApiKey" SET "projectUserId" = NULL WHERE "tenancyId" = ${tenancyId} AND description = 'personal'
+  `).rejects.toThrow(/ProjectApiKey_unscoped_owner_check/);
+
   const addKey = (user: string | null, team: string | null, scope: string | null) => sql`
     INSERT INTO "ProjectApiKey" (
       "tenancyId", "id", "secretApiKey", "updatedAt", "description", "isPublic", "projectUserId", "teamId", "memberTeamId"
