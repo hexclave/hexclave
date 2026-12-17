@@ -1,6 +1,6 @@
 import { KnownErrors, HexclaveAdminInterface } from "@hexclave/shared";
 import { getProductionModeErrors } from "@hexclave/shared/dist/helpers/production-mode";
-import { InternalApiKeyCreateCrudResponse } from "@hexclave/shared/dist/interface/admin-interface";
+import { InternalApiKeyCreateCrudResponse, type JwtSigningAlgorithmStatusResponse } from "@hexclave/shared/dist/interface/admin-interface";
 import type { AnalyticsClickmapOptions, AnalyticsClickmapResponse, AnalyticsClickmapTokenResponse, MetricsResponse, MetricsUserCounts, UserActivityResponse } from "@hexclave/shared/dist/interface/admin-metrics";
 import { EmailTemplateCrud } from "@hexclave/shared/dist/interface/crud/email-templates";
 import { InternalApiKeysCrud } from "@hexclave/shared/dist/interface/crud/internal-api-keys";
@@ -19,7 +19,7 @@ import { AdminEmailTemplate } from "../../email-templates";
 import { InternalApiKey, InternalApiKeyBase, InternalApiKeyBaseCrudRead, InternalApiKeyCreateOptions, InternalApiKeyFirstView, internalApiKeyCreateOptionsToCrud } from "../../internal-api-keys";
 import { AdminProjectPermission, AdminProjectPermissionDefinition, AdminProjectPermissionDefinitionCreateOptions, AdminProjectPermissionDefinitionUpdateOptions, AdminTeamPermission, AdminTeamPermissionDefinition, AdminTeamPermissionDefinitionCreateOptions, AdminTeamPermissionDefinitionUpdateOptions, adminProjectPermissionDefinitionCreateOptionsToCrud, adminProjectPermissionDefinitionUpdateOptionsToCrud, adminTeamPermissionDefinitionCreateOptionsToCrud, adminTeamPermissionDefinitionUpdateOptionsToCrud } from "../../permissions";
 import type { PlanUsage } from "../../plan-usage";
-import { AdminOwnedProject, AdminProject, AdminProjectUpdateOptions, PushConfigOptions, adminProjectUpdateOptionsToCrud } from "../../projects";
+import { AdminOwnedProject, AdminProject, AdminProjectUpdateOptions, JwtSigningAlgorithmStatus, PushConfigOptions, adminProjectUpdateOptionsToCrud } from "../../projects";
 import { AdminWorkflow, AdminWorkflowRun, AdminWorkflowRunDetails, AdminWorkflowRunsFilter, AdminWorkflowSyncResult, AdminWorkflowUpgradeResult, AdminWorkflowVersion, adminWorkflowFromCrud, adminWorkflowRunDetailsFromCrud, adminWorkflowRunFromCrud, adminWorkflowSyncResultFromCrud, adminWorkflowVersionFromCrud, isWorkflowRunDetailsJson } from "../../workflows";
 import { ManagedEmailProviderListItem, ManagedEmailProviderSetupResult, ManagedEmailProviderStatus, EmailOutboxUpdateOptions, StackAdminApp, StackAdminAppConstructorOptions } from "../interfaces/admin-app";
 import { clientVersion, createCache, getDefaultExtraRequestHeaders, getDefaultProjectId, getDefaultPublishableClientKey, getDefaultSecretServerKey, getDefaultSuperSecretAdminKey, resolveApiUrls, resolveConstructorOptions } from "./common";
@@ -77,6 +77,9 @@ export class _HexclaveAdminAppImplIncomplete<HasTokenStore extends boolean, Proj
   });
   private readonly _planUsageCache = createCache(async () => {
     return await this._interface.getPlanUsage();
+  });
+  private readonly _jwtSigningAlgorithmStatusCache = createCache(async () => {
+    return await this._interface.getJwtSigningAlgorithmStatus();
   });
   private readonly _internalApiKeysCache = createCache(async () => {
     const res = await this._interface.listInternalApiKeys();
@@ -421,6 +424,27 @@ export class _HexclaveAdminAppImplIncomplete<HasTokenStore extends boolean, Proj
       crud,
       () => this._refreshProject()
     ), [crud]);
+  }
+  // END_PLATFORM
+
+  protected _jwtSigningAlgorithmStatusFromCrud(data: JwtSigningAlgorithmStatusResponse): JwtSigningAlgorithmStatus {
+    return {
+      signingAlgorithm: data.signing_algorithm,
+      acceptedAlgorithms: data.accepted_algorithms.map((accepted) => ({
+        algorithm: accepted.algorithm,
+        acceptedUntil: accepted.accepted_until_millis === null ? null : new Date(accepted.accepted_until_millis),
+      })),
+    };
+  }
+
+  async getJwtSigningAlgorithmStatus(): Promise<JwtSigningAlgorithmStatus> {
+    return this._jwtSigningAlgorithmStatusFromCrud(Result.orThrow(await this._jwtSigningAlgorithmStatusCache.getOrWait([], "write-only")));
+  }
+
+  // IF_PLATFORM react-like
+  useJwtSigningAlgorithmStatus(): JwtSigningAlgorithmStatus {
+    const crud = useAsyncCache(this._jwtSigningAlgorithmStatusCache, [], "adminApp.useJwtSigningAlgorithmStatus()");
+    return useMemo(() => this._jwtSigningAlgorithmStatusFromCrud(crud), [crud]);
   }
   // END_PLATFORM
 
@@ -777,6 +801,7 @@ export class _HexclaveAdminAppImplIncomplete<HasTokenStore extends boolean, Proj
     await Promise.all([
       this._configOverridesCache.refresh([]),
       this._adminProjectCache.refresh([]),
+      this._jwtSigningAlgorithmStatusCache.refresh([]),
     ]);
   }
 

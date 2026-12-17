@@ -8,6 +8,12 @@ vi.mock("@/prisma-client", () => ({
   globalPrismaClient: { workflowRun: { findUnique: findUniqueMock } },
 }));
 
+const { acceptedAlgorithmsMock } = vi.hoisted(() => ({ acceptedAlgorithmsMock: vi.fn(async () => ["ES384"]) }));
+vi.mock("@/lib/jwt-signing-algorithm-transitions", () => ({
+  internalJwtSigningAlgorithm: "ES384",
+  getAcceptedInternalTokenAlgorithms: acceptedAlgorithmsMock,
+}));
+
 import { KnownErrors } from "@hexclave/shared";
 import {
   authenticateWorkflowRunToken,
@@ -49,8 +55,9 @@ async function mint(overrides?: Partial<Parameters<typeof createWorkflowRunToken
 }
 
 /** Signs an arbitrary payload the way the engine would, for negative cases. */
-async function mintRaw(options: { audience?: string, issuer?: string, expirationTime?: string, payload?: Record<string, unknown> }) {
+async function mintRaw(options: { audience?: string, issuer?: string, expirationTime?: string, payload?: Record<string, unknown>, algorithm?: "ES256" | "ES384" }) {
   return WORKFLOW_RUN_TOKEN_PREFIX + await signJWT({
+    algorithm: options.algorithm ?? "ES384",
     issuer: options.issuer ?? ISSUER,
     audience: options.audience ?? AUDIENCE,
     expirationTime: options.expirationTime ?? "10m",
@@ -178,6 +185,19 @@ describe("workflow run token — cryptographic layer", () => {
       { projectId: PROJECT_ID },
     );
     expect(result.status === "error" && result.error).toBe("audience-mismatch");
+  });
+
+  test("is signed with ES384", async () => {
+    const token = await mint();
+    expect(jose.decodeProtectedHeader(token.slice(WORKFLOW_RUN_TOKEN_PREFIX.length)).alg).toBe("ES384");
+  });
+
+  test("accepts legacy ES256 tokens only while the algorithm transition is in progress", async () => {
+    const token = await mintRaw({ algorithm: "ES256" });
+    acceptedAlgorithmsMock.mockResolvedValueOnce(["ES384", "ES256"]);
+    expect((await verifyWorkflowRunTokenClaims(token, { projectId: PROJECT_ID })).status).toBe("ok");
+    const result = await verifyWorkflowRunTokenClaims(token, { projectId: PROJECT_ID });
+    expect(result.status === "error" && result.error).toBe("signature-or-expiry-invalid");
   });
 
   test("a token from a different issuer is not accepted", async () => {

@@ -1,3 +1,4 @@
+import { getAcceptedInternalTokenAlgorithms, internalJwtSigningAlgorithm } from "@/lib/jwt-signing-algorithm-transitions";
 import type { Tenancy } from "@/lib/tenancies";
 import { normalizeTrustedOrigin, validateTrustedOrigin } from "@/lib/trusted-origins";
 import { yupObject, yupString } from "@hexclave/shared/dist/schema-fields";
@@ -12,6 +13,10 @@ const CLICKMAP_TOKEN_AUDIENCE = "hexclave:analytics:clickmap-overlay";
 const CLICKMAP_TOKEN_KIND = "analytics_clickmap_overlay";
 const CLICKMAP_TOKEN_SCOPE = "clickmap:read";
 export const CLICKMAP_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
+
+async function getAcceptedClickmapTokenAlgorithms() {
+  return await getAcceptedInternalTokenAlgorithms({ tokenType: "analytics-clickmap", maxTokenLifetimeMs: CLICKMAP_TOKEN_TTL_MS });
+}
 
 const AnalyticsClickmapTokenPayloadSchema = yupObject({
   kind: yupString().oneOf([CLICKMAP_TOKEN_KIND]).defined(),
@@ -36,6 +41,7 @@ export async function createAnalyticsClickmapToken(options: {
   const origin = validateTrustedOrigin(options.tenancy, options.origin);
   const expiresAtMillis = Date.now() + CLICKMAP_TOKEN_TTL_MS;
   const token = await signJWT({
+    algorithm: internalJwtSigningAlgorithm,
     issuer: CLICKMAP_TOKEN_ISSUER,
     audience: CLICKMAP_TOKEN_AUDIENCE,
     expirationTime: `${CLICKMAP_TOKEN_TTL_MS / 1000}s`,
@@ -57,7 +63,11 @@ export async function verifyAnalyticsClickmapToken(options: {
   const origin = normalizeTrustedOrigin(options.origin);
   let payload: AnalyticsClickmapTokenPayload;
   try {
-    const verified = await verifyJWT({ allowedIssuers: [CLICKMAP_TOKEN_ISSUER], jwt: options.token });
+    const verified = await verifyJWT({
+      allowedIssuers: [CLICKMAP_TOKEN_ISSUER],
+      jwt: options.token,
+      allowedAlgorithms: await getAcceptedClickmapTokenAlgorithms(),
+    });
     // verifyJWT only constrains the issuer, so also require the audience to match
     // — otherwise a validly-signed token minted for a different audience could pass.
     if (verified.aud !== CLICKMAP_TOKEN_AUDIENCE) {

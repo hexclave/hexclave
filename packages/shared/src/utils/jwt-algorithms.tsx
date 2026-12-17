@@ -8,7 +8,11 @@ export type JwtSigningAlgorithm = typeof jwtSigningAlgorithms[number];
 export type EcJwtSigningAlgorithm = typeof ecJwtSigningAlgorithms[number];
 export type RsaJwtSigningAlgorithm = typeof rsaJwtSigningAlgorithms[number];
 
+/** The algorithm of projects that never configured one (all projects created before signing algorithms were configurable). */
 export const defaultJwtSigningAlgorithm = "ES256" satisfies JwtSigningAlgorithm;
+
+/** The algorithm that projects created from the dashboard start with. */
+export const newProjectJwtSigningAlgorithm = "ES384" satisfies JwtSigningAlgorithm;
 
 /** Modulus size used for all RSA signing keys (RS256, RS384, and RS512). */
 export const rsaJwtSigningKeyBits = 3072;

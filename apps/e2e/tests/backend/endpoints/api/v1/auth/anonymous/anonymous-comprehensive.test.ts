@@ -49,6 +49,7 @@ it("anonymous JWT has different kid and role", async ({ expect }) => {
 });
 
 it("JWKS endpoint includes anonymous/restricted keys when requested", async ({ expect }) => {
+  // New projects sign with ES384, which has one key per audience (regular, restricted and anonymous)
   const project = await Project.createAndSwitch();
 
   // Regular JWKS request - should not include anonymous key
@@ -58,7 +59,7 @@ it("JWKS endpoint includes anonymous/restricted keys when requested", async ({ e
   });
   expect(regularJwks.status).toBe(200);
   const regularKeys = regularJwks.body.keys;
-  expect(regularKeys).toHaveLength(2);
+  expect(regularKeys).toHaveLength(1);
 
   // JWKS request with include_restricted - should include restricted, but not anonymous keys
   const restrictedJwks = await niceBackendFetch(`/api/v1/projects/${project.projectId}/.well-known/jwks.json?include_restricted=true`, {
@@ -67,11 +68,11 @@ it("JWKS endpoint includes anonymous/restricted keys when requested", async ({ e
   });
   expect(restrictedJwks.status).toBe(200);
   const restrictedKeys = restrictedJwks.body.keys;
-  expect(restrictedKeys).toHaveLength(4);
+  expect(restrictedKeys).toHaveLength(2);
 
   // Check that the kids are different
   const restrictedKids = restrictedKeys.map((key: any) => key.kid);
-  expect(new Set(restrictedKids).size).toBe(4);
+  expect(new Set(restrictedKids).size).toBe(2);
 
   // JWKS request with include_anonymous - should include all keys
   const anonymousJwks = await niceBackendFetch(`/api/v1/projects/${project.projectId}/.well-known/jwks.json?include_anonymous=true`, {
@@ -80,7 +81,7 @@ it("JWKS endpoint includes anonymous/restricted keys when requested", async ({ e
   });
   expect(anonymousJwks.status).toBe(200);
   const allKeys = anonymousJwks.body.keys;
-  expect(allKeys).toHaveLength(6);
+  expect(allKeys).toHaveLength(3);
 
   // The anonymous issuer has no query parameters, so consumers can resolve its
   // issuer-relative JWKS alias and still receive the anonymous and restricted keys.
@@ -93,7 +94,7 @@ it("JWKS endpoint includes anonymous/restricted keys when requested", async ({ e
 
   // Check that the kids are different
   const kids = allKeys.map((key: any) => key.kid);
-  expect(new Set(kids).size).toBe(6);
+  expect(new Set(kids).size).toBe(3);
 });
 
 it("anonymous users are rejected without X-Stack-Allow-Anonymous-User header", async ({ expect }) => {

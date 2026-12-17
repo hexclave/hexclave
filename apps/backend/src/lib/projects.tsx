@@ -9,6 +9,7 @@ import { HexclaveAssertionError } from "@hexclave/shared/dist/utils/errors";
 import { filterUndefined, typedFromEntries } from "@hexclave/shared/dist/utils/objects";
 import { generateUuid } from "@hexclave/shared/dist/utils/uuids";
 import { RawQuery, getPrismaClientForTenancy, globalPrismaClient, rawQuery, retryTransaction } from "../prisma-client";
+import type { JwtSigningAlgorithm } from "@hexclave/shared/dist/utils/jwt-algorithms";
 import { overrideEnvironmentConfigOverride, overrideProjectConfigOverride } from "./config";
 import { DEFAULT_BRANCH_ID, getSoleTenancyFromProjectBranch } from "./tenancies";
 
@@ -94,6 +95,8 @@ export async function createOrUpdateProjectWithLegacyConfig(
   } & ({
     type: "create",
     projectId?: string,
+    /** The algorithm the new project signs access tokens with. Defaults to the config default. */
+    jwtSigningAlgorithm?: JwtSigningAlgorithm,
     data: Omit<AdminUserProjectsCrud["Admin"]["Create"], "owner_team_id"> & { owner_team_id: string | null },
   } | {
     type: "update",
@@ -215,7 +218,12 @@ export async function createOrUpdateProjectWithLegacyConfig(
       projectId: projectId,
       projectConfigOverrideOverride: {
         sourceOfTruth: options.sourceOfTruth || (JSON.parse(getEnvVariable("STACK_OVERRIDE_SOURCE_OF_TRUTH", "null")) ?? undefined),
+        ...options.type === "create" && options.jwtSigningAlgorithm !== undefined ? {
+          "project.jwtSigningAlgorithm": options.jwtSigningAlgorithm,
+        } : {},
       },
+      // a new project has no access tokens signed with a previous algorithm
+      recordJwtSigningAlgorithmSwitch: options.type !== "create",
     });
   }
 

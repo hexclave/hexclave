@@ -17,6 +17,7 @@ import { SvixTokenCrud } from "./crud/svix-token";
 import { TeamPermissionDefinitionsCrud } from "./crud/team-permissions";
 import type { Transaction, TransactionType } from "./crud/transactions";
 import type { PlanUsageResponse } from "./plan-usage";
+import type { JwtSigningAlgorithm } from "../utils/jwt-algorithms";
 import { HexclaveServerInterface, ServerAuthApplicationOptions } from "./server-interface";
 import type {
   WorkflowCancelRunsResultJson,
@@ -30,6 +31,15 @@ import type {
 } from "./workflows";
 
 export type { PlanUsageResponse } from "./plan-usage";
+
+export type JwtSigningAlgorithmStatusResponse = {
+  signing_algorithm: JwtSigningAlgorithm,
+  /** The signing algorithm (with `accepted_until_millis: null`), followed by the algorithms that are still accepted for a while after switching away from them */
+  accepted_algorithms: {
+    algorithm: JwtSigningAlgorithm,
+    accepted_until_millis: number | null,
+  }[],
+};
 
 type BranchConfigSourceApi = yup.InferType<typeof branchConfigSourceSchema>;
 
@@ -733,6 +743,17 @@ export class HexclaveAdminInterface extends HexclaveServerInterface {
         top_devices: rawAnalytics.top_devices ?? [],
       },
     };
+  }
+
+  async getJwtSigningAlgorithmStatus(): Promise<JwtSigningAlgorithmStatusResponse> {
+    const response = await this.sendAdminRequest(
+      "/internal/jwt-signing-algorithms",
+      {
+        method: "GET",
+      },
+      null,
+    );
+    return await response.json();
   }
 
   async getPlanUsage(): Promise<PlanUsageResponse> {
