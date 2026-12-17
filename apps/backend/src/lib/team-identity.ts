@@ -90,7 +90,7 @@ export async function completeTeamSso(tx: PrismaTransaction, options: {
     // email. Reject ambiguous subject/account collisions instead of rebinding.
     const bound = await tx.teamDirectoryUser.findMany({ where: { ...key, OR: [{ subject }, { projectUserId }] } });
     if (bound.length > 1) return;
-    const entry = bound[0] ?? (verifiedEmail ? await tx.teamDirectoryUser.findUnique({
+    const entry = bound.at(0) ?? (verifiedEmail ? await tx.teamDirectoryUser.findUnique({
       where: { tenancyId_teamId_userName: { ...key, userName: verifiedEmail.trim().toLowerCase() } },
     }) : null);
     if (!entry || !matchesDirectoryUser(entry, { projectUserId, subject, verifiedEmail })) return;

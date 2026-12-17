@@ -140,7 +140,7 @@ export async function visibleSelectedTeamId(tenancy: Tenancy, userId: string, se
   // the token and /users/me hot paths to one indexed primary read, including
   // the membership itself in case the user snapshot came from a replica.
   const refreshId = sessionId && isUuid(sessionId) ? sessionId : null;
-  const [row] = await db.$queryRaw<{
+  const rows = await db.$queryRaw<{
     providerId: string | null, providerFingerprint: string | null, requireSso: boolean | null,
     directoryAllowed: boolean, verified: boolean,
   }[]>`
@@ -161,6 +161,7 @@ export async function visibleSelectedTeamId(tenancy: Tenancy, userId: string, se
     WHERE m."tenancyId" = ${tenancy.id}::uuid AND m."teamId" = ${teamId}::uuid
       AND m."projectUserId" = ${userId}::uuid AND m."isSelected" = 'TRUE'
   `;
+  const row = rows.at(0);
   if (!row || !row.directoryAllowed || (row.requireSso && !row.verified)) return null;
   if (row.providerId != null && getOidcFingerprint(tenancy, row.providerId) !== row.providerFingerprint) return null;
   return teamId;
