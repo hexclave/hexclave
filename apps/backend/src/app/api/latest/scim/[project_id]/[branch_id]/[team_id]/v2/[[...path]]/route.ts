@@ -1,16 +1,17 @@
-import { getApiUrlForHost, getInboundRequestHost } from "@/lib/request-api-url";
+import { getApiUrlForRequest } from "@/lib/request-api-url";
 import { ScimError, discoveryResponse, listResponse, scimResponse } from "@/lib/scim/protocol";
 import { listOptions, patchedFields, replacementFields, userResource } from "@/lib/scim/users";
 import { withScimDirectory } from "@/lib/team-identity";
 import { isPrismaError } from "@/prisma-client";
-import { isRequestBodyTooLargeError } from "@/server/request-body-limit";
+import type { SmartRequest } from "@/route-handlers/smart-request";
+import type { SmartResponse } from "@/route-handlers/smart-response";
+import { createSmartRouteHandler } from "@/route-handlers/smart-route-handler";
+import { yupMixed, yupObject } from "@hexclave/shared/dist/schema-fields";
 import { captureError } from "@hexclave/shared/dist/utils/errors";
 import { isUuid } from "@hexclave/shared/dist/utils/uuids";
 
-type RouteOptions = { params: Promise<Record<string, string | string[]>> };
-
-function parseBody(request: Request, text: string): unknown {
-  const mediaType = request.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+function parseBody(request: SmartRequest, text: string): unknown {
+  const mediaType = request.headers["content-type"]?.[0]?.split(";")[0].trim().toLowerCase();
   if (mediaType !== "application/scim+json" && mediaType !== "application/json") {
     throw new ScimError(415, "Expected application/scim+json or application/json.");
   }
@@ -22,9 +23,11 @@ function parseBody(request: Request, text: string): unknown {
   }
 }
 
-async function handleScim(request: Request, options: RouteOptions): Promise<Response> {
-  const { project_id: projectId, branch_id: branchId, team_id: teamId, path } = await options.params;
-  const token = request.headers.get("authorization")?.match(/^Bearer +([\w.~+/-]+=*)$/i)?.[1];
+async function handleScim(request: SmartRequest): Promise<Response> {
+  const { project_id: projectId, branch_id: branchId, team_id: teamId } = request.params;
+  // Catch-all segments arrive as arrays, unlike ordinary SmartRequest params.
+  const path: unknown = request.params.path;
+  const token = request.headers.authorization?.[0]?.match(/^Bearer +([\w.~+/-]+=*)$/i)?.[1];
   const unauthorized = new ScimError(401, "A valid directory bearer token is required.");
   if (token == null || typeof projectId !== "string" || typeof branchId !== "string" || typeof teamId !== "string"
     || !isUuid(teamId) || (projectId !== "internal" && !isUuid(projectId)) || branchId.includes("\0")) {
@@ -33,12 +36,12 @@ async function handleScim(request: Request, options: RouteOptions): Promise<Resp
 
   try {
     const method = request.method === "HEAD" ? "GET" : request.method;
-    const text = method === "GET" || method === "DELETE" ? "" : await request.text();
+    const text = method === "GET" || method === "DELETE" ? "" : new TextDecoder().decode(request.bodyBuffer);
     const response = await withScimDirectory({ projectId, branchId, teamId, token }, async (tx, tenancy, removeMember) => {
-      if (!Array.isArray(path) || path.length === 0 || path.length > 2) throw new ScimError(404, "Resource not found.");
+      if (!Array.isArray(path) || path.length === 0 || path.length > 2 || !path.every(segment => typeof segment === "string")) throw new ScimError(404, "Resource not found.");
       const resource = path[0].toLowerCase();
       const id = path.at(1);
-      const origin = getApiUrlForHost(getInboundRequestHost(request));
+      const origin = getApiUrlForRequest(request);
       const baseUrl = `${origin}/api/v1/scim/${encodeURIComponent(projectId)}/${encodeURIComponent(branchId)}/${encodeURIComponent(teamId)}/v2`;
       if (resource !== "users") {
         if (method !== "GET") throw new ScimError(405, "Only GET is supported for discovery.");
@@ -92,10 +95,19 @@ async function handleScim(request: Request, options: RouteOptions): Promise<Resp
       return new ScimError(409, "The userName or externalId is already in use.", "uniqueness").response();
     }
     if (isPrismaError(error, "DEPENDENT_RECORD_NOT_FOUND")) return new ScimError(404, "User not found.").response();
-    if (isRequestBodyTooLargeError(error)) return new ScimError(413, "Payload too large.").response();
     captureError("scim-directory-request", error);
     return new ScimError(500, "Unable to complete the directory request.").response();
   }
 }
 
-export { handleScim as DELETE, handleScim as GET, handleScim as PATCH, handleScim as POST, handleScim as PUT };
+const scim = createSmartRouteHandler({
+  rawBody: { onTooLarge: () => new ScimError(413, "Payload too large.").response() },
+  request: yupObject({}),
+  response: yupMixed<SmartResponse>().defined(),
+  async handler(_, request) {
+    const body = await handleScim(request);
+    return { statusCode: body.status, bodyType: "response", body };
+  },
+});
+
+export { scim as DELETE, scim as GET, scim as PATCH, scim as POST, scim as PUT };

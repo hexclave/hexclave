@@ -1,9 +1,15 @@
-import { GET, PATCH, POST } from "@/app/api/latest/scim/[project_id]/[branch_id]/[team_id]/v2/[[...path]]/route";
+import { DELETE, GET, PATCH, POST } from "@/app/api/latest/scim/[project_id]/[branch_id]/[team_id]/v2/[[...path]]/route";
 import { beforeEach, expect, it, vi } from "vitest";
 
 const { withScimDirectory, removeManagedMembership } = vi.hoisted(() => ({
   withScimDirectory: vi.fn(), removeManagedMembership: vi.fn(),
 }));
+vi.mock("@/app/api/latest/users/crud", () => ({}));
+vi.mock("@/lib/internal-api-keys", () => ({}));
+vi.mock("@/lib/projects", () => ({}));
+vi.mock("@/lib/tenancies", () => ({ DEFAULT_BRANCH_ID: "main" }));
+vi.mock("@/lib/tokens", () => ({}));
+vi.mock("@/lib/workflows/run-token", () => ({}));
 vi.mock("@/lib/team-identity", () => ({ withScimDirectory }));
 vi.mock("@/prisma-client", () => ({ isPrismaError: () => false }));
 
@@ -16,8 +22,8 @@ const current = {
   userName: "bound@example.com", displayName: null, externalId: null, active: true,
   createdAt: new Date(), updatedAt: new Date(),
 };
-const tx = { teamDirectoryUser: { findUnique: vi.fn(), update: vi.fn() } };
-const headers = { authorization: "Bearer test-token", "content-type": "application/scim+json" };
+const tx = { teamDirectoryUser: { findUnique: vi.fn(), update: vi.fn(), delete: vi.fn() } };
+const headers = { host: "api.hexclave.com", authorization: "Bearer test-token", "content-type": "application/scim+json" };
 const url = `https://api.hexclave.com/api/v1/scim/${projectId}/test%2Fbranch/${teamId}/v2/Users`;
 function options(...path: string[]) {
   return { params: Promise.resolve({ project_id: projectId, branch_id: "test/branch", team_id: teamId, path }) };
@@ -70,4 +76,24 @@ it("replays the body on transaction retries and keeps deactivation idempotent wi
   expect(removeManagedMembership).toHaveBeenCalledWith(current.projectUserId);
   expect((await deactivate()).status).toBe(200);
   expect(tx.teamDirectoryUser.update).toHaveBeenCalledTimes(2);
+});
+
+it("keeps ingress size errors in SCIM format", async () => {
+  const request = new Request(url, { method: "POST", headers, body: "{}" });
+  vi.spyOn(request, "arrayBuffer").mockRejectedValueOnce({ code: "ERR_BODY_TOO_LARGE" });
+  const response = await POST(request, options("Users"));
+  expect(response.status).toBe(413);
+  expect(response.headers.get("content-type")).toContain("application/scim+json");
+  expect(await response.json()).toMatchObject({ status: "413" });
+  expect(withScimDirectory).not.toHaveBeenCalled();
+});
+
+it("returns an empty 204 with a request ID after deleting a bound user", async () => {
+  tx.teamDirectoryUser.findUnique.mockResolvedValueOnce(current);
+  const response = await DELETE(new Request(`${url}/${userId}`, { method: "DELETE", headers }), options("Users", userId));
+  expect(response.status).toBe(204);
+  expect(await response.text()).toBe("");
+  expect(response.headers.get("x-hexclave-request-id")).toBeTruthy();
+  expect(removeManagedMembership).toHaveBeenCalledWith(current.projectUserId);
+  expect(tx.teamDirectoryUser.delete).toHaveBeenCalledOnce();
 });

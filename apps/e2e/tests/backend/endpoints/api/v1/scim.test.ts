@@ -148,7 +148,10 @@ it("only deprovisions a bound account, retaining its binding across deactivation
   expect(await members()).toEqual([]);
   expect((await setActive(true)).body.active).toBe(true);
   expect(await members()).toEqual([]);
-  await Team.addMember(teamId, userId);
+  const manual = await niceBackendFetch(`/api/v1/team-memberships/${teamId}/${userId}`, {
+    method: "POST", accessType: "server", body: {},
+  });
+  expect(manual.status).toBe(409);
   expect((await send(path, "DELETE")).status).toBe(204);
   expect(await members()).toEqual([]);
   expect((await niceBackendFetch(`/api/v1/users/${encodeURIComponent(userId)}`, { accessType: "server" })).status).toBe(200);
