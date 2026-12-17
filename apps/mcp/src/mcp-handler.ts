@@ -8,7 +8,7 @@ import { FEEDBACK_CATEGORIES, FEEDBACK_MESSAGE_MAX_LENGTH, sendHexclaveFeedback 
 import { remindersPrompt } from "@hexclave/shared/dist/ai/unified-prompts/reminders";
 import { getEnvVariable } from "@hexclave/shared/dist/utils/env";
 import { captureError, HexclaveAssertionError } from "@hexclave/shared/dist/utils/errors";
-import { createMcpHandler } from "@vercel/mcp-adapter";
+import { createMcpHandler } from "mcp-handler";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { z } from "zod";
 
