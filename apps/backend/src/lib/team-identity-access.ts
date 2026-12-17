@@ -1,3 +1,4 @@
+import type { Prisma } from '@/generated/prisma/client';
 import { getPrismaClientForTenancy, type PrismaClientTransaction } from '@/prisma-client';
 import type { SmartRequestAuth } from '@/route-handlers/smart-request';
 import { KnownErrors } from '@hexclave/shared';
@@ -99,7 +100,7 @@ export function eligibleKeyOwner(tenancy: Tenancy) {
     contactChannels: tenancy.config.onboarding.requireEmailVerification ? {
       some: { type: 'EMAIL', isPrimary: 'TRUE', isVerified: true },
     } : undefined,
-  } as const;
+  } satisfies Prisma.ProjectUserWhereInput;
 }
 
 // A machine credential is not a browser session. Bind it to this incarnation

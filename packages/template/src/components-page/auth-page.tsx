@@ -136,8 +136,8 @@ function Inner(props: Props) {
   }
 
   if (props.automaticRedirect && user && !props.mockProject) {
-    // Wait for the browser URL before redirecting a signed-in user away from an SSO link.
-    if (props.type === 'sign-in' && providerId === undefined) return <MessageCard title={t("Redirecting...")} fullPage={props.fullPage} />;
+    // Redirect only after hydration, once the browser URL and any SSO link are known.
+    if (providerId === undefined) return <MessageCard title={t("Redirecting...")} fullPage={props.fullPage} />;
     return <Suspense fallback={<MessageCard title={t("Redirecting...")} fullPage={props.fullPage} />}>
       <AutomaticRedirect fullPage={props.fullPage} isRestricted={user.isRestricted} type={props.type} />
     </Suspense>;

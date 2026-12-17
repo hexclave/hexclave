@@ -21,7 +21,8 @@ ALTER TABLE "ProjectApiKey"
         ON DELETE CASCADE ON UPDATE CASCADE NOT VALID;
 
 -- An unvalidated CHECK would also reject revocations of legacy keys with
--- malformed owners. Enforce ownership only on insertion or a scope change.
+-- malformed owners. Validate inserts and any UPDATE assigning an owner or
+-- scope column, even if it assigns the existing value.
 -- SPLIT_STATEMENT_SENTINEL
 -- SINGLE_STATEMENT_SENTINEL
 CREATE FUNCTION enforce_project_api_key_owner() RETURNS trigger AS $$
