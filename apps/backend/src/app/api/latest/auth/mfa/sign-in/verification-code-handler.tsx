@@ -1,12 +1,15 @@
 import { createAuthTokens } from "@/lib/tokens";
 import { logSignInAttemptInBackground } from "@/lib/compliance-events";
+import { isSignInProof } from "@/lib/team-identity-policy";
+import { completeTeamSso } from "@/lib/team-identity";
+import type { OAuthTeamSso } from "@/oauth/team-sso";
 import { getPrismaClientForTenancy } from "@/prisma-client";
 import { createVerificationCodeHandler } from "@/route-handlers/verification-code-handler";
 import { verifyTOTP } from "@oslojs/otp";
 import { VerificationCodeType } from "@/generated/prisma/client";
 import { KnownErrors } from "@hexclave/shared";
 import { ProjectsCrud } from "@hexclave/shared/dist/interface/crud/projects";
-import { signInResponseSchema, yupBoolean, yupNumber, yupObject, yupString } from "@hexclave/shared/dist/schema-fields";
+import { signInResponseSchema, yupBoolean, yupMixed, yupNumber, yupObject, yupString } from "@hexclave/shared/dist/schema-fields";
 import { HexclaveAssertionError } from "@hexclave/shared/dist/utils/errors";
 
 export const mfaVerificationCodeHandler = createVerificationCodeHandler({
@@ -29,6 +32,7 @@ export const mfaVerificationCodeHandler = createVerificationCodeHandler({
     method: yupString().oneOf(["password", "otp", "passkey", "oauth"]).optional(),
     email: yupString().optional(),
     oauth_provider: yupString().optional(),
+    team_sso: yupMixed<OAuthTeamSso>(isSignInProof).optional(),
   }),
   method: yupObject({}),
   requestBody: yupObject({
@@ -70,10 +74,13 @@ export const mfaVerificationCodeHandler = createVerificationCodeHandler({
     }
   },
   async handler(tenancy, {}, data, body, _user, apiUrl) {
+    const teamSso = data.method === "oauth" && data.team_sso?.providerId === data.oauth_provider ? data.team_sso : undefined;
     const { refreshToken, accessToken } = await createAuthTokens({
       tenancy,
       projectUserId: data.user_id,
       apiUrl,
+      initializeSession: teamSso == null ? undefined : (tx, refreshTokenId) =>
+        completeTeamSso(tx, { tenancy, projectUserId: data.user_id, refreshTokenId, teamSso }),
     });
     if (data.method != null) {
       logSignInAttemptInBackground(tenancy, {
@@ -106,6 +113,7 @@ export async function createMfaRequiredError(options: {
   method?: "password" | "otp" | "passkey" | "oauth",
   email?: string,
   oauthProvider?: string,
+  teamSso?: OAuthTeamSso,
 }) {
   const attemptCode = await mfaVerificationCodeHandler.createCode({
     expiresInMs: 1000 * 60 * 5,
@@ -117,6 +125,7 @@ export async function createMfaRequiredError(options: {
       ...(options.method == null ? {} : { method: options.method }),
       ...(options.email == null ? {} : { email: options.email }),
       ...(options.oauthProvider == null ? {} : { oauth_provider: options.oauthProvider }),
+      ...(options.teamSso == null ? {} : { team_sso: options.teamSso }),
     },
     method: {},
     callbackUrl: undefined,

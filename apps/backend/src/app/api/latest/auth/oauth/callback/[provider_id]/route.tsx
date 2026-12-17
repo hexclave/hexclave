@@ -7,9 +7,11 @@ import { createOAuthUserAndAccount, evaluateOAuthSignUp, findExistingOAuthAccoun
 import { PendingOAuthAction, PendingOAuthProviderTokens } from "@/lib/oauth-pending-actions";
 import { isAcceptedNativeAppUrl, validateRedirectUrl } from "@/lib/redirect-urls";
 import { getApiUrlForRequest } from "@/lib/request-api-url";
+import { getOidcFingerprint } from "@/lib/team-identity-policy";
 import { Tenancy, getTenancy } from "@/lib/tenancies";
 import { oauthCookieSchema } from "@/lib/tokens";
 import { createOAuthServer, getProvider } from "@/oauth";
+import { getOidcSignInProof } from "@/oauth/team-sso";
 import { PrismaClientTransaction, getPrismaClientForTenancy, globalPrismaClient, isPrismaError } from "@/prisma-client";
 import { createSmartRouteHandler } from "@/route-handlers/smart-route-handler";
 import { InvalidClientError, InvalidScopeError, Request as OAuthRequest, Response as OAuthResponse } from "@node-oauth/oauth2-server";
@@ -216,14 +218,22 @@ const handler = createSmartRouteHandler({
         throw new KnownErrors.OAuthProviderNotFoundOrNotEnabled();
       }
 
-      const provider = { id: providerRaw[0], ...providerRaw[1] };
+      const provider = { ...providerRaw[1], id: providerRaw[0] };
+      const providerFingerprint = getOidcFingerprint(tenancy, provider.id);
+      if (outerInfo.providerId != null && outerInfo.providerId !== provider.id) {
+        // Reject before exchanging the code, preserving the invalid-grant response.
+        throw new StatusError(StatusError.BadRequest, "Inner OAuth callback failed due to invalid grant. Please try again.");
+      }
+      if (outerInfo.providerFingerprint != null && outerInfo.providerFingerprint !== providerFingerprint) {
+        throw new KnownErrors.OAuthProviderNotFoundOrNotEnabled();
+      }
 
       const keyCheck = await checkApiKeySet(tenancy.project.id, { publishableClientKey: outerInfo.publishableClientKey });
       if (keyCheck.status === "error") {
         throwCheckApiKeySetError(keyCheck.error, tenancy.project.id, new KnownErrors.InvalidPublishableClientKey(tenancy.project.id));
       }
 
-      const providerObj = await getProvider(provider as any, provider.id);
+      const providerObj = await getProvider(provider, provider.id);
       let callbackResult: Awaited<ReturnType<typeof providerObj.getCallback>>;
       try {
         callbackResult = await providerObj.getCallback({
@@ -260,6 +270,11 @@ const handler = createSmartRouteHandler({
       }
 
       const { userInfo, tokenSet } = callbackResult;
+      const signInInfo = {
+        email: userInfo.email ?? null,
+        oauthProvider: provider.id,
+        teamSso: getOidcSignInProof(outerInfo, provider.id, providerFingerprint, userInfo),
+      };
 
       if (type === "link") {
         if (!projectUserId) {
@@ -385,8 +400,7 @@ const handler = createSmartRouteHandler({
                       id: oldAccount.projectUserId,
                       newUser: false,
                       afterCallbackRedirectUrl,
-                      email: userInfo.email ?? null,
-                      oauthProvider: provider.id,
+                      ...signInInfo,
                     };
                   }
 
@@ -413,8 +427,7 @@ const handler = createSmartRouteHandler({
                       id: linkedUserId,
                       newUser: false,
                       afterCallbackRedirectUrl,
-                      email: userInfo.email ?? null,
-                      oauthProvider: provider.id,
+                      ...signInInfo,
                     };
                   }
 
@@ -466,8 +479,7 @@ const handler = createSmartRouteHandler({
                       id: currentUser.id,
                       newUser: true,
                       afterCallbackRedirectUrl,
-                      email: userInfo.email ?? null,
-                      oauthProvider: provider.id,
+                      ...signInInfo,
                       pendingOAuthAction: {
                         type: "upgrade-anonymous-user",
                         providerId: provider.id,
@@ -506,8 +518,7 @@ const handler = createSmartRouteHandler({
                     id: newUserId,
                     newUser: true,
                     afterCallbackRedirectUrl,
-                    email: userInfo.email ?? null,
-                    oauthProvider: provider.id,
+                    ...signInInfo,
                   };
                 } catch (error) {
                   if (KnownError.isKnownError(error) && shouldRedirectOAuthCallbackKnownError(error)) {

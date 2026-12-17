@@ -116,7 +116,6 @@ export function ActionDialog(props: ActionDialogProps) {
           )}
           {okButton && (
             <Button
-              disabled={!!props.confirmText && !confirmed}
               variant={props.danger ? "destructive" : "default"}
               onClick={async () => {
                 if (await okButton.onClick?.() !== "prevent-close") {
@@ -124,6 +123,7 @@ export function ActionDialog(props: ActionDialogProps) {
                 }
               }}
               {...okButton.props}
+              disabled={!!props.confirmText && !confirmed || okButton.props?.disabled}
             >
               {okButton.label ?? "OK"}
             </Button>

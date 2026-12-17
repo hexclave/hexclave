@@ -31,10 +31,11 @@ const clients = providerIds.map((id) => ({
 const configuration = {
   clients,
   ttl: { Session: 60 },
+  claims: { openid: ['sub'], email: ['email', 'email_verified'] },
   findAccount: async (ctx: any, sub: string) => ({
     accountId: sub,
     async claims() {
-      return { sub, email: sub };
+      return { sub, email: sub, email_verified: true };
     },
   })
 };

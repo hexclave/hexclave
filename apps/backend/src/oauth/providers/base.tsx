@@ -459,6 +459,7 @@ export abstract class OAuthBaseProvider {
       {
         code_verifier: this.noPKCE ? undefined : options.codeVerifier,
         state: options.state,
+        response_type: "code",
       },
       getOAuthCallbackExtraParams({
         includeScopeInTokenExchange: this.includeScopeInCallbackTokenExchange,
@@ -507,11 +508,12 @@ export abstract class OAuthBaseProvider {
     if ('error' in tokenSet) {
       throw new HexclaveAssertionError(`Inner OAuth callback failed due to error: ${tokenSet.error}, ${tokenSet.error_description}`, { params, tokenSet });
     }
-    tokenSet = processTokenSet(this.constructor.name, tokenSet, this.defaultAccessTokenExpiresInMillis);
+    const idTokenSubject = this.openid && tokenSet.id_token ? tokenSet.claims().sub : undefined;
+    const processedTokenSet = processTokenSet(this.constructor.name, tokenSet, this.defaultAccessTokenExpiresInMillis);
 
     const userInfoResult = await Result.retry(async () => {
       try {
-        return Result.ok(await this.postProcessUserInfo(tokenSet));
+        return Result.ok(await this.postProcessUserInfo(processedTokenSet, idTokenSubject));
       } catch (error) {
         if (isRetryableOAuthUserInfoError(error)) {
           return Result.error(error);
@@ -533,7 +535,7 @@ export abstract class OAuthBaseProvider {
 
     return {
       userInfo: userInfoResult.data,
-      tokenSet,
+      tokenSet: processedTokenSet,
     };
   }
 
@@ -584,5 +586,5 @@ export abstract class OAuthBaseProvider {
   // If the token can be revoked before it expires, override this method to make an API call to the provider to check if the token is valid
   abstract checkAccessTokenValidity(accessToken: string): Promise<boolean>;
 
-  abstract postProcessUserInfo(tokenSet: TokenSet): Promise<OAuthUserInfo>;
+  abstract postProcessUserInfo(tokenSet: TokenSet, idTokenSubject?: string): Promise<OAuthUserInfo>;
 }

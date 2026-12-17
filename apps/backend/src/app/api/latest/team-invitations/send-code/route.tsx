@@ -1,3 +1,4 @@
+import { ensureManualEnrollmentAllowed, ensureTeamSso } from "@/lib/team-identity-access";
 import { ensureUserTeamPermissionExists } from "@/lib/request-checks";
 import { getPrismaClientForTenancy, retryTransaction } from "@/prisma-client";
 import { createSmartRouteHandler } from "@/route-handlers/smart-route-handler";
@@ -16,6 +17,7 @@ export const POST = createSmartRouteHandler({
       type: clientOrHigherAuthTypeSchema,
       tenancy: adaptSchema.defined(),
       user: adaptSchema.optional(),
+      refreshTokenId: adaptSchema.optional(),
     }).defined(),
     body: yupObject({
       team_id: teamIdSchema.defined(),
@@ -37,6 +39,7 @@ export const POST = createSmartRouteHandler({
       if (auth.type === "client") {
         if (!auth.user) throw new KnownErrors.UserAuthenticationRequired();
 
+        await ensureTeamSso(auth, body.team_id, tx);
         await ensureUserTeamPermissionExists(tx, {
           tenancy: auth.tenancy,
           userId: auth.user.id,
@@ -46,6 +49,7 @@ export const POST = createSmartRouteHandler({
           recursive: true,
         });
       }
+      await ensureManualEnrollmentAllowed(tx, auth.tenancy.id, body.team_id, 'invitation');
     });
 
     const codeObj = await teamInvitationCodeHandler.sendCode({

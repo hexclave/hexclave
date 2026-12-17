@@ -1,3 +1,5 @@
+import { ensureTeamSso, visibleSelectedTeamId } from "@/lib/team-identity-access";
+import type { SmartRequestAuth } from "@/route-handlers/smart-request";
 import { BooleanTrue, Prisma } from "@/generated/prisma/client";
 import { getRenderedOrganizationConfigQuery, getRenderedProjectConfigQuery } from "@/lib/config";
 import { demoteAllContactChannelsToNonPrimary, setContactChannelAsPrimaryByValue } from "@/lib/contact-channel";
@@ -1453,25 +1455,34 @@ export const usersCrudHandlers = createLazyProxy(() => createCrudHandlers(usersC
   }
 }));
 
+async function forCurrentSession(auth: SmartRequestAuth, user: UsersCrud['Admin']['Read']) {
+  if (user.selected_team_id && !await visibleSelectedTeamId(auth.tenancy, user.id, auth.refreshTokenId, user.selected_team_id)) {
+    return { ...user, selected_team_id: null, selected_team: null };
+  }
+  return user;
+}
+
 export const currentUserCrudHandlers = createLazyProxy(() => createCrudHandlers(currentUserCrud, {
   paramsSchema: yupObject({} as const),
   async onRead({ auth }) {
     if (!auth.user) {
       throw new KnownErrors.CannotGetOwnUserWithoutUser();
     }
-    return auth.user;
+    return await forCurrentSession(auth, auth.user);
   },
   async onUpdate({ auth, data }) {
     if (auth.type === 'client' && data.profile_image_url && !validateBase64Image(data.profile_image_url)) {
       throw new StatusError(400, "Invalid profile image URL");
     }
 
-    return await usersCrudHandlers.adminUpdate({
+    if (data.selected_team_id) await ensureTeamSso(auth, data.selected_team_id);
+    const updated = await usersCrudHandlers.adminUpdate({
       tenancy: auth.tenancy,
       user_id: auth.user?.id ?? throwErr(new KnownErrors.CannotGetOwnUserWithoutUser()),
       data,
       allowedErrorTypes: [Object],
     });
+    return await forCurrentSession(auth, updated);
   },
   async onDelete({ auth }) {
     if (auth.type === 'client' && !auth.tenancy.config.users.allowClientUserDeletion) {

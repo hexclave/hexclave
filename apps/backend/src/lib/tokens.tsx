@@ -1,6 +1,7 @@
+import { visibleSelectedTeamId } from "./team-identity-access";
 import { usersCrudHandlers } from '@/app/api/latest/users/crud';
 import { withExternalDbSyncUpdate } from '@/lib/external-db-sync';
-import { getPrismaClientForTenancy, globalPrismaClient, rawQuery, RawQuery } from '@/prisma-client';
+import { getPrismaClientForTenancy, globalPrismaClient, type PrismaClientTransaction, rawQuery, RawQuery, retryTransaction } from '@/prisma-client';
 import { KnownErrors } from '@hexclave/shared';
 import type { UsersCrud } from "@hexclave/shared/dist/interface/crud/users";
 import type { RestrictedReason } from "@hexclave/shared/dist/schema-fields";
@@ -50,6 +51,8 @@ export const oauthCookieSchema = yupObject({
   responseType: yupString().defined(),
   type: yupString().oneOf(['authenticate', 'link']).defined(),
   projectUserId: yupString().optional(),
+  providerId: yupString().optional(),
+  providerFingerprint: yupString().optional(),
   providerScope: yupString().optional(),
   errorRedirectUrl: yupString().optional(),
   afterCallbackRedirectUrl: yupString().optional(),
@@ -355,7 +358,7 @@ async function generateAccessTokenForUser(options: {
     name: options.user.display_name,
     email: options.user.primary_email,
     email_verified: options.user.primary_email_verified,
-    selected_team_id: options.user.selected_team_id,
+    selected_team_id: await visibleSelectedTeamId(options.tenancy, options.projectUserId, options.sessionId, options.user.selected_team_id),
     signed_up_at: Math.floor(options.user.signed_up_at_millis / 1000),
     is_anonymous: options.user.is_anonymous,
     is_restricted: options.user.is_restricted,
@@ -661,18 +664,19 @@ type CreateRefreshTokenOptions = {
 }
 
 type CreateAuthTokensOptions = CreateRefreshTokenOptions & {
+  initializeSession?: (tx: PrismaClientTransaction, sessionId: string) => Promise<(() => void) | undefined>,
   // See `apiUrl` on GenerateAccessTokenOptions — flows through to the signed
   // access token's `iss` claim.
   apiUrl: string,
 };
 
-export async function createRefreshTokenObj(options: CreateRefreshTokenOptions) {
+export async function createRefreshTokenObj(options: CreateRefreshTokenOptions, db: PrismaClientTransaction = globalPrismaClient) {
   options.expiresAt ??= new Date(Date.now() + 1000 * 60 * 60 * 24 * 365);
   options.isImpersonation ??= false;
 
   const refreshToken = generateSecureRandomString();
 
-  const refreshTokenObj = await globalPrismaClient.projectUserRefreshToken.create({
+  const refreshTokenObj = await db.projectUserRefreshToken.create({
     data: {
       tenancyId: options.tenancy.id,
       projectUserId: options.projectUserId,
@@ -686,7 +690,14 @@ export async function createRefreshTokenObj(options: CreateRefreshTokenOptions) 
 }
 
 export async function createAuthTokens(options: CreateAuthTokensOptions) {
-  const refreshTokenObj = await createRefreshTokenObj(options);
+  const { initializeSession } = options;
+  const { refreshTokenObj, notify } = initializeSession
+    ? await retryTransaction(globalPrismaClient, async tx => {
+      const session = await createRefreshTokenObj(options, tx);
+      return { refreshTokenObj: session, notify: await initializeSession(tx, session.id) };
+    })
+    : { refreshTokenObj: await createRefreshTokenObj(options), notify: undefined };
+  notify?.();
 
   const accessToken = await generateAccessTokenFromRefreshTokenIfValid({
     tenancy: options.tenancy,

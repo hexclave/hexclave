@@ -1,3 +1,4 @@
+import { ensureTeamSso } from "./team-identity-access";
 import { CustomerType, PurchaseCreationSource, SubscriptionStatus } from "@/generated/prisma/client";
 import { bulldozerWriteOneTimePurchase, bulldozerWriteSubscription } from "@/lib/payments/bulldozer-dual-write";
 import { getOwnedProductsForCustomer } from "@/lib/payments/customer-data";
@@ -27,6 +28,7 @@ export async function ensureClientCanAccessCustomer(options: {
   customerType: "user" | "team" | "custom",
   customerId: string,
   user: UsersCrud["Admin"]["Read"] | undefined,
+  refreshTokenId: string | undefined,
   tenancy: Tenancy,
   forbiddenMessage: string,
 }): Promise<void> {
@@ -44,7 +46,8 @@ export async function ensureClientCanAccessCustomer(options: {
     return;
   }
 
-  const prisma = await getPrismaClientForTenancy(options.tenancy);
+  const prisma = (await getPrismaClientForTenancy(options.tenancy)).$primary();
+  await ensureTeamSso({ type: "client", tenancy: options.tenancy, user: currentUser, refreshTokenId: options.refreshTokenId }, options.customerId, prisma);
   await ensureUserTeamPermissionExists(prisma, {
     tenancy: options.tenancy,
     teamId: options.customerId,
