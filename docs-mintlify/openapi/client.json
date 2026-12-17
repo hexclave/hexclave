@@ -6238,19 +6238,23 @@
                       "type": [
                         "string",
                         "null"
-                      ]
+                      ],
+                      "example": "company-oidc"
                     },
                     "require_sso": {
-                      "type": "boolean"
+                      "type": "boolean",
+                      "example": false
                     },
                     "auto_join": {
-                      "type": "boolean"
+                      "type": "boolean",
+                      "example": false
                     },
                     "default_permission_ids": {
                       "type": "array",
                       "items": {
                         "type": "string"
-                      }
+                      },
+                      "example": []
                     },
                     "provider_changed": {
                       "type": "boolean"
@@ -6326,19 +6330,23 @@
                     "type": [
                       "string",
                       "null"
-                    ]
+                    ],
+                    "example": "company-oidc"
                   },
                   "require_sso": {
-                    "type": "boolean"
+                    "type": "boolean",
+                    "example": false
                   },
                   "auto_join": {
-                    "type": "boolean"
+                    "type": "boolean",
+                    "example": false
                   },
                   "default_permission_ids": {
                     "type": "array",
                     "items": {
                       "type": "string"
-                    }
+                    },
+                    "example": []
                   },
                   "confirm_provider_change": {
                     "type": "boolean"
@@ -6349,7 +6357,12 @@
                   "auto_join",
                   "default_permission_ids"
                 ],
-                "example": {}
+                "example": {
+                  "provider_id": "company-oidc",
+                  "require_sso": false,
+                  "auto_join": false,
+                  "default_permission_ids": []
+                }
               }
             }
           }
@@ -6370,19 +6383,23 @@
                       "type": [
                         "string",
                         "null"
-                      ]
+                      ],
+                      "example": "company-oidc"
                     },
                     "require_sso": {
-                      "type": "boolean"
+                      "type": "boolean",
+                      "example": false
                     },
                     "auto_join": {
-                      "type": "boolean"
+                      "type": "boolean",
+                      "example": false
                     },
                     "default_permission_ids": {
                       "type": "array",
                       "items": {
                         "type": "string"
-                      }
+                      },
+                      "example": []
                     },
                     "provider_changed": {
                       "type": "boolean"

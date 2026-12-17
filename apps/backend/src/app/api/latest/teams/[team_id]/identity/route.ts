@@ -5,10 +5,10 @@ import { yupArray, yupBoolean, yupObject, yupString } from '@hexclave/shared/dis
 import { identityRequest, jsonResponse, providerSchema } from './schemas';
 
 const policy = yupObject({
-  provider_id: yupString().min(1).max(256).nullable().defined(),
-  require_sso: yupBoolean().defined(),
-  auto_join: yupBoolean().defined(),
-  default_permission_ids: yupArray(yupString().min(1).max(255).defined()).max(100).defined(),
+  provider_id: yupString().min(1).max(256).nullable().defined().meta({ openapiField: { exampleValue: 'company-oidc' } }),
+  require_sso: yupBoolean().defined().meta({ openapiField: { exampleValue: false } }),
+  auto_join: yupBoolean().defined().meta({ openapiField: { exampleValue: false } }),
+  default_permission_ids: yupArray(yupString().min(1).max(255).defined()).max(100).defined().meta({ openapiField: { exampleValue: [] } }),
 }).defined();
 const response = jsonResponse(policy.shape({
   provider_changed: yupBoolean().defined(),
