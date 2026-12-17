@@ -5,12 +5,10 @@ import { filterUndefined, omit } from "@hexclave/shared/dist/utils/objects";
 import { ignoreUnhandledRejection, wait } from "@hexclave/shared/dist/utils/promises";
 import { Nicifiable } from "@hexclave/shared/dist/utils/strings";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { afterTestFinishesCallbacks } from "./helpers/test-cleanup";
-// eslint-disable-next-line no-restricted-imports
-import { afterEach, beforeEach, onTestFailed, test as vitestTest } from "vitest";
+import { afterEach, beforeEach, onTestFailed } from "vitest";
+import { afterTestFinishesCallbacks } from "./helpers/test";
 
-export const test: typeof vitestTest = vitestTest.extend({});
-export const it: typeof vitestTest = test;
+export { it, test } from "./helpers/test";
 
 export function logIfTestFails(...args: any[]) {
   onTestFailed(() => {
