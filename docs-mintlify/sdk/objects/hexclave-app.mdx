@@ -40,6 +40,7 @@ type HexclaveClientApp = {
   getProject(): Promise<Project>;
   useProject(): Project;
 
+  getTeamSsoProvider(providerId): Promise<TeamSsoProvider | null>;
   signInWithOAuth(provider): void;
   signInWithCredential([options]): Promise<...>;
   signUpWithCredential([options]): Promise<...>;
@@ -329,6 +330,46 @@ If you're building a client-only app and don't have a `HEXCLAVE_SECRET_SERVER_KE
   </MethodAside>
 </MethodLayout>
 
+### `hexclaveClientApp.getTeamSsoProvider(providerId)`
+
+<MethodLayout>
+  <MethodContent>
+    Looks up a sign-in provider that is assigned to a team for [team SSO](/guides/apps/teams/sso-and-scim). Use it to render a custom employee sign-in button, then call [`signInWithOAuth(providerId)`](#hexclaveclientapp-signinwithoauth-provider) when the user clicks it.
+
+    Returns `null` if the provider isn't assigned to any team, or if its configuration changed after it was assigned.
+
+    <ContentSection title="Parameters">
+      <ParamField body="providerId" type="string" required>
+        The ID of the custom OIDC provider, for example the value of the `sso_provider` query parameter in an employee sign-in link.
+      </ParamField>
+    </ContentSection>
+
+    <MethodReturns type="Promise<{ id: string; displayName: string } | null>" />
+
+  </MethodContent>
+
+  <MethodAside>
+    <AsideSection title="Signature">
+      ```typescript
+      declare function getTeamSsoProvider(
+        providerId: string,
+      ): Promise<{ id: string; displayName: string } | null>;
+      ```
+    </AsideSection>
+
+    <AsideSection title="Examples">
+      ```typescript
+      const provider = await hexclaveClientApp.getTeamSsoProvider("work");
+      if (provider) {
+        // Render a button labeled `Sign in with ${provider.displayName}`
+        await hexclaveClientApp.signInWithOAuth(provider.id);
+      }
+      ```
+    </AsideSection>
+
+  </MethodAside>
+</MethodLayout>
+
 ### `hexclaveClientApp.signInWithCredential([options])`
 
 <MethodLayout>
@@ -569,6 +610,7 @@ type HexclaveServerApp =
 
     getUser([id][, options]): Promise<ServerUser | null>;
     useUser([id][, options]): ServerUser;
+    checkMemberApiKey(options): Promise<{ userId: string; teamId: string } | null>;
     listUsers([options]): Promise<ServerUser[] & { nextCursor: string | null }>;
     useUsers([options]): ServerUser[] & { nextCursor: string | null };
     createUser([options]): Promise<ServerUser>;
@@ -727,6 +769,53 @@ Creates a new `HexclaveServerApp` instance.
       ): ServerUser | CurrentServerUser | null;
       ```
     </AsideSection>
+  </MethodAside>
+</MethodLayout>
+
+### `hexclaveServerApp.checkMemberApiKey(options)`
+
+<MethodLayout>
+  <MethodContent>
+    Validates a [personal API key scoped to one team membership](/guides/apps/api-keys/overview#personal-keys-for-one-team). Returns the key owner's user ID and the team ID, or `null` if the key is invalid, expired, revoked, or not scoped to `teamId`.
+
+    Account-wide user keys and shared team keys always return `null`. Derive `teamId` from the resource being accessed, call this on every request, then check the user's permissions in that team.
+
+    <ContentSection title="Parameters">
+      <ParamField body="options.apiKey" type="string" required>
+        The plaintext API key sent by the client.
+      </ParamField>
+
+      <ParamField body="options.teamId" type="string" required>
+        The ID of the team the request needs access to.
+      </ParamField>
+    </ContentSection>
+
+    <MethodReturns type="Promise<{ userId: string; teamId: string } | null>" />
+
+  </MethodContent>
+
+  <MethodAside>
+    <AsideSection title="Signature">
+      ```typescript
+      declare function checkMemberApiKey(options: {
+        apiKey: string;
+        teamId: string;
+      }): Promise<{ userId: string; teamId: string } | null>;
+      ```
+    </AsideSection>
+
+    <AsideSection title="Examples">
+      ```typescript
+      const member = await hexclaveServerApp.checkMemberApiKey({
+        apiKey,
+        teamId: project.teamId,
+      });
+      if (member === null) {
+        return new Response("Unauthorized", { status: 401 });
+      }
+      ```
+    </AsideSection>
+
   </MethodAside>
 </MethodLayout>
 
