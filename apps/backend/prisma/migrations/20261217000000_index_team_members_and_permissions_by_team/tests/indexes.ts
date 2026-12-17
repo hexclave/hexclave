@@ -1,3 +1,5 @@
+import fs from "fs";
+import path from "path";
 import type { Sql } from "postgres";
 import { expect } from "vitest";
 
@@ -18,6 +20,26 @@ async function indexes(sql: Sql) {
 }
 
 export const preMigration = async (sql: Sql) => {
+  // Run just the initial transaction: concurrent builds cannot run inside a test transaction.
+  // Each expected failure rolls back the conflicting object before the next case.
+  const migrationSql = fs.readFileSync(path.join(__dirname, "..", "migration.sql"), "utf8");
+  const [preflight] = migrationSql.split("-- RUN_OUTSIDE_TRANSACTION_SENTINEL");
+  for (const definition of [
+    'ON "TeamMemberDirectPermission" ("tenancyId", "teamId")',
+    'ON "TeamMember" ("teamId", "tenancyId")',
+    'ON "TeamMember" ("tenancyId", "teamId") WHERE "teamId" IS NOT NULL',
+  ]) {
+    await expect(sql.begin(async tx => {
+      await tx.unsafe(`CREATE INDEX "${memberIndex}" ${definition}`);
+      await tx.unsafe(preflight);
+    })).rejects.toThrow(`Relation ${memberIndex} has an unexpected definition`);
+  }
+  await expect(sql.begin(async tx => {
+    await tx`CREATE INDEX "TeamMemberDirectPermission_tenancyId_teamId_idx" ON "TeamMemberDirectPermission" ("teamId")`;
+    await tx`UPDATE pg_index SET indisvalid = false WHERE indexrelid = '"TeamMemberDirectPermission_tenancyId_teamId_idx"'::regclass`;
+    await tx.unsafe(preflight);
+  })).rejects.toThrow(`Relation ${permissionIndex} has an unexpected definition`);
+
   // Simulate interruption after the first build succeeded and the second left an invalid index.
   await sql`CREATE INDEX "TeamMember_tenancyId_teamId_idx" ON "TeamMember" ("tenancyId", "teamId")`;
   await sql`CREATE INDEX "TeamMemberDirectPermission_tenancyId_teamId_idx" ON "TeamMemberDirectPermission" ("tenancyId", "teamId")`;
