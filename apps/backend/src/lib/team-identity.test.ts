@@ -1,7 +1,7 @@
 import { getPrismaClientForTenancy } from '@/prisma-client';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { completeTeamSso, getOidcFingerprint, withScimDirectory } from './team-identity';
-import { ensureManualEnrollmentAllowed, getTeamIdentityAccess, inaccessibleTeamIds, memberCredentialVersion } from './team-identity-access';
+import { checkInvitationAcceptance, ensureManualEnrollmentAllowed, getTeamIdentityAccess, inaccessibleTeamIds, memberCredentialVersion } from './team-identity-access';
 import { matchesDirectoryUser } from './team-identity-policy';
 import { getSoleTenancyFromProjectBranch } from './tenancies';
 
@@ -166,4 +166,12 @@ it('checks the current enrollment policy even for invitations sent before SSO wa
   await expect(enroll('direct')).resolves.toBeUndefined();
   tx.teamIdentity.findUnique.mockResolvedValue(null);
   await expect(enroll('invitation')).resolves.toBeUndefined();
+});
+
+it('permits invitation acceptance as a no-op only for an existing managed member', async () => {
+  const { db } = await fixture();
+  const check = () => checkInvitationAcceptance(db, tenancy.id, teamId, projectUserId);
+  tx.teamMember.findUnique.mockResolvedValueOnce({ teamId }).mockResolvedValueOnce(null);
+  await expect(check()).resolves.toBeUndefined();
+  await expect(check()).rejects.toThrow(/requires SSO/);
 });

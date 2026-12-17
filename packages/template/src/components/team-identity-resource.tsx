@@ -6,6 +6,7 @@ import { useTranslation } from "../lib/translations";
 
 export function IdentityResource<Value>(props: {
   load: () => Promise<Value>,
+  keepPreviousWhileRefreshing?: boolean,
   loading: string,
   error: string,
   children: (value: Value) => ReactNode,
@@ -25,7 +26,7 @@ export function IdentityResource<Value>(props: {
     };
   }, [load, attempt]);
 
-  if (response?.load !== load) {
+  if (!response || (response.load !== load && !props.keepPreviousWhileRefreshing)) {
     return <Typography role="status" variant="secondary">{props.loading}</Typography>;
   }
   if (response.result.status === "error") {

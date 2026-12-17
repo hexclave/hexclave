@@ -71,6 +71,15 @@ export async function ensureTeamSso(auth: Session & Pick<SmartRequestAuth, 'type
   if (denied.size > 0) throw new StatusError(StatusError.Forbidden, 'Sign in through the team’s identity provider with an active account to access this team.');
 }
 
+// An existing member can consume an old invitation without enrolling again.
+// Actual enrollment rechecks policy under the team lock, even after this preflight.
+export async function checkInvitationAcceptance(tx: PrismaTransaction, tenancyId: string, teamId: string, projectUserId: string) {
+  const member = await tx.teamMember.findUnique({
+    where: { tenancyId_projectUserId_teamId: { tenancyId, projectUserId, teamId } }, select: { teamId: true },
+  });
+  if (!member) await ensureManualEnrollmentAllowed(tx, tenancyId, teamId, 'invitation');
+}
+
 export async function ensureManualEnrollmentAllowed(tx: PrismaTransaction, tenancyId: string, teamId: string, source: 'direct' | 'invitation') {
   const identity = await tx.teamIdentity.findUnique({ where: { tenancyId_teamId: { tenancyId, teamId } }, select: { scimTokenHash: true, requireSso: true } });
   // Proof belongs to an existing membership. Only the IdP or explicit admin

@@ -137,8 +137,8 @@ export const teamMembershipsCrudHandlers = createLazyProxy(() => createCrudHandl
     await retryTransaction(prisma, async (tx) => {
       const key = { tenancyId: auth.tenancy.id, teamId: params.team_id };
       await lockTeamForUpdate(tx, key);
-      // Outside SCIM, users can remove themselves from a team
-      // Only users with the $remove_members permission can remove other users
+      // Clients need $remove_members only for other users. Active directory
+      // bindings block all manual removal, including self-removal.
       if (auth.type === 'client') {
         const currentUserId = auth.user?.id ?? throwErr(new KnownErrors.CannotGetOwnUserWithoutUser());
 

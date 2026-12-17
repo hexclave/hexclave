@@ -20,7 +20,6 @@ import { PredefinedMessageCard } from '../components/message-cards/predefined-me
 import { OAuthButtonGroup } from '../components/oauth-button-group';
 import { PasskeyButton } from '../components/passkey-button';
 import { useTranslation } from '../lib/translations';
-import { suspendIfSsr } from '../utils/react';
 import { TeamSsoSignIn } from './team-sso-sign-in';
 
 type Props = {
@@ -126,10 +125,10 @@ function Inner(props: Props) {
   const projectFromHook = hexclaveApp.useProject();
   const project = props.mockProject || projectFromHook;
   const { t } = useTranslation();
-  suspendIfSsr();
   const providerId = useSyncExternalStore(
     subscribeToLocation,
     () => new URLSearchParams(window.location.search).get("sso_provider"),
+    () => undefined,
   );
 
   if (props.type === 'sign-in' && !props.mockProject) {
@@ -137,6 +136,8 @@ function Inner(props: Props) {
   }
 
   if (props.automaticRedirect && user && !props.mockProject) {
+    // Wait for the browser URL before redirecting a signed-in user away from an SSO link.
+    if (props.type === 'sign-in' && providerId === undefined) return <MessageCard title={t("Redirecting...")} fullPage={props.fullPage} />;
     return <Suspense fallback={<MessageCard title={t("Redirecting...")} fullPage={props.fullPage} />}>
       <AutomaticRedirect fullPage={props.fullPage} isRestricted={user.isRestricted} type={props.type} />
     </Suspense>;

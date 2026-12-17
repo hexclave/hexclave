@@ -12,7 +12,9 @@ export const preMigration = async (sql: Sql) => {
       "tenancyId", "id", "secretApiKey", "updatedAt", "description", "isPublic", "projectUserId", "teamId"
     ) VALUES
       (${tenancyId}, ${randomUUID()}, ${randomUUID()}, NOW(), 'personal', false, ${projectUserId}, NULL),
-      (${tenancyId}, ${randomUUID()}, ${randomUUID()}, NOW(), 'team', false, NULL, ${teamId})
+      (${tenancyId}, ${randomUUID()}, ${randomUUID()}, NOW(), 'team', false, NULL, ${teamId}),
+      (${tenancyId}, ${randomUUID()}, ${randomUUID()}, NOW(), 'legacy-none', false, NULL, NULL),
+      (${tenancyId}, ${randomUUID()}, ${randomUUID()}, NOW(), 'legacy-both', false, ${projectUserId}, ${teamId})
   `;
   await sql`
     INSERT INTO "ProjectUserAuthorizationCode" (
@@ -49,13 +51,18 @@ export const postMigration = async (sql: Sql, ctx: Awaited<ReturnType<typeof pre
     SELECT "description", "memberTeamId" FROM "ProjectApiKey" WHERE "tenancyId" = ${tenancyId} ORDER BY "description"
   `;
   const legacyKeys = [{ description: "personal", memberTeamId: null }, { description: "team", memberTeamId: null }];
-  expect(await readKeys()).toEqual(legacyKeys);
+  const historicalKeys = [
+    { description: "legacy-both", memberTeamId: null }, { description: "legacy-none", memberTeamId: null }, ...legacyKeys,
+  ];
+  expect(await readKeys()).toEqual(historicalKeys);
 
   const addKey = (user: string | null, team: string | null, scope: string | null) => sql`
     INSERT INTO "ProjectApiKey" (
       "tenancyId", "id", "secretApiKey", "updatedAt", "description", "isPublic", "projectUserId", "teamId", "memberTeamId"
     ) VALUES (${tenancyId}, ${randomUUID()}, ${randomUUID()}, NOW(), 'scoped', false, ${user}, ${team}, ${scope})
   `;
+  await expect(addKey(null, null, null)).rejects.toThrow(/ProjectApiKey_unscoped_owner_check/);
+  await expect(addKey(projectUserId, teamId, null)).rejects.toThrow(/ProjectApiKey_unscoped_owner_check/);
   await expect(addKey(null, null, teamId)).rejects.toThrow(/ProjectApiKey_owner_check/);
   await expect(addKey(projectUserId, teamId, teamId)).rejects.toThrow(/ProjectApiKey_owner_check/);
   await expect(addKey(null, teamId, teamId)).rejects.toThrow(/ProjectApiKey_owner_check/);
@@ -72,5 +79,5 @@ export const postMigration = async (sql: Sql, ctx: Awaited<ReturnType<typeof pre
   `;
   await sql`INSERT INTO "TeamMember" ("tenancyId", "projectUserId", "teamId", "updatedAt") VALUES (${tenancyId}, ${projectUserId}, ${teamId}, NOW())`;
   expect(await membership()).not.toBe(legacy);
-  expect(await readKeys()).toEqual([legacyKeys[0], { description: "scoped", memberTeamId: otherTeamId }, legacyKeys[1]]);
+  expect(await readKeys()).toEqual([...historicalKeys.slice(0, -1), { description: "scoped", memberTeamId: otherTeamId }, legacyKeys[1]]);
 };
