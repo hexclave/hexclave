@@ -29,7 +29,7 @@ export const GET = createSmartRouteHandler({
 });
 
 export const PUT = createSmartRouteHandler({
-  metadata: { summary: 'Configure team authentication and provisioning', description: 'Updates team enrollment defaults and access policy. Replace YOUR_PROVIDER_ID with the provider_id from GET /teams/{team_id}/identity. Clients must keep that value, including null for an unconfigured team. Only project administrators and server callers can assign a custom OIDC provider already enabled for sign-in on this project. Sending null for a configured team disconnects the provider, deletes its SCIM directory, and revokes membership keys.', tags: ['Teams'] },
+  metadata: { summary: 'Configure team authentication and provisioning', description: 'Updates team enrollment defaults and access policy. Replace YOUR_PROVIDER_ID with the provider_id from GET /teams/{team_id}/identity. Clients must keep that value, including null for an unconfigured team. Only project administrators and server callers can assign a custom OIDC provider already enabled for sign-in on this project. When provider_id is null, the same request must set require_sso to false, auto_join to false, and default_permission_ids to []. On a configured team, only project administrators and server callers can disconnect the provider this way. Disconnecting deletes the SCIM directory and revokes membership keys.', tags: ['Teams'] },
   request: identityRequest.shape({ body: policy.shape({ confirm_provider_change: yupBoolean().optional() }) }),
   response,
   async handler({ auth, params, body }, fullReq) {
