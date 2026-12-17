@@ -488,6 +488,7 @@ model TeamMember {
 
   @@id([tenancyId, projectUserId, teamId])
   @@unique([tenancyId, projectUserId, isSelected])
+  @@index([tenancyId, teamId])
   @@index([tenancyId, projectUserId, isSelected], map: "TeamMember_projectUserId_isSelected_idx")
   @@index([tenancyId, sequenceId], name: "TeamMember_tenancyId_sequenceId_idx")
   @@index([shouldUpdateSequenceId, tenancyId], name: "TeamMember_shouldUpdateSequenceId_idx")
@@ -528,6 +529,7 @@ model TeamMemberDirectPermission {
   shouldUpdateSequenceId Boolean  @default(true)
 
   @@unique([tenancyId, projectUserId, teamId, permissionId])
+  @@index([tenancyId, teamId])
   @@index([shouldUpdateSequenceId, tenancyId], name: "TeamMemberDirectPermission_shouldUpdateSequenceId_idx")
   @@index([tenancyId, sequenceId], name: "TeamMemberDirectPermission_tenancyId_sequenceId_idx")
 }
