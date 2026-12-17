@@ -1,7 +1,8 @@
 import { createAuthTokens } from "@/lib/tokens";
 import { logSignInAttemptInBackground } from "@/lib/compliance-events";
 import { isSignInProof } from "@/lib/team-identity-policy";
-import { completeOAuthTeamSso, type OAuthTeamSso } from "@/oauth/team-sso";
+import { completeTeamSso } from "@/lib/team-identity";
+import type { OAuthTeamSso } from "@/oauth/team-sso";
 import { getPrismaClientForTenancy } from "@/prisma-client";
 import { createVerificationCodeHandler } from "@/route-handlers/verification-code-handler";
 import { verifyTOTP } from "@oslojs/otp";
@@ -78,9 +79,8 @@ export const mfaVerificationCodeHandler = createVerificationCodeHandler({
       tenancy,
       projectUserId: data.user_id,
       apiUrl,
-      beforeAccessToken: teamSso == null ? undefined : async refreshToken => {
-        await completeOAuthTeamSso({ tenancy, projectUserId: data.user_id, refreshToken, teamSso });
-      },
+      initializeSession: teamSso == null ? undefined : (tx, refreshTokenId) =>
+        completeTeamSso(tx, { tenancy, projectUserId: data.user_id, refreshTokenId, teamSso }),
     });
     if (data.method != null) {
       logSignInAttemptInBackground(tenancy, {

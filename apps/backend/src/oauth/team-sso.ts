@@ -33,19 +33,17 @@ export async function completeOAuthTeamSso(options: {
   projectUserId: string,
   teamSso: OAuthTeamSso,
   refreshToken: string,
-  oauthSession?: { id: string, expiresAt?: Date },
+  oauthSession: { id: string, expiresAt?: Date },
 }) {
   const { tenancy, projectUserId, teamSso, refreshToken, oauthSession } = options;
   const prisma = await getPrismaClientForTenancy(tenancy);
   const notify = await retryTransaction(prisma, async (tx) => {
     const where = { tenancyId: tenancy.id, projectUserId, refreshToken, isImpersonation: false };
-    const session = oauthSession == null
-      ? await tx.projectUserRefreshToken.findUnique({ where, select: { id: true } })
-      : (await tx.projectUserRefreshToken.updateManyAndReturn({
-        where: { ...where, id: oauthSession.id },
-        data: withExternalDbSyncUpdate({ expiresAt: oauthSession.expiresAt }),
-        select: { id: true },
-      }))[0];
+    const [session] = await tx.projectUserRefreshToken.updateManyAndReturn({
+      where: { ...where, id: oauthSession.id },
+      data: withExternalDbSyncUpdate({ expiresAt: oauthSession.expiresAt }),
+      select: { id: true },
+    });
     if (!session) throw new KnownErrors.RefreshTokenNotFoundOrExpired();
     return await completeTeamSso(tx, { tenancy, projectUserId, refreshTokenId: session.id, teamSso });
   });

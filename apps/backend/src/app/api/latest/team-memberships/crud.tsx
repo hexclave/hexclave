@@ -44,6 +44,84 @@ export async function addUserToTeam(tx: PrismaTransaction, options: {
 }
 
 
+export async function createTeamMembership(tenancy: Tenancy, params: { team_id: string, user_id: string }, source: 'direct' | 'invitation') {
+  const prisma = await getPrismaClientForTenancy(tenancy);
+  const result = await retryTransaction(prisma, async (tx) => {
+    await ensureUserExists(tx, {
+      tenancyId: tenancy.id,
+      userId: params.user_id,
+    });
+
+    await lockTeamForUpdate(tx, {
+      tenancyId: tenancy.id,
+      teamId: params.team_id,
+    });
+
+    await ensureManualEnrollmentAllowed(tx, tenancy.id, params.team_id, source);
+    await ensureTeamMembershipDoesNotExist(tx, {
+      tenancyId: tenancy.id,
+      teamId: params.team_id,
+      userId: params.user_id
+    });
+
+    const user = await tx.projectUser.findUnique({
+      where: {
+        tenancyId_projectUserId: {
+          tenancyId: tenancy.id,
+          projectUserId: params.user_id,
+        },
+      },
+    });
+
+    if (!user) {
+      throw new KnownErrors.UserNotFound();
+    }
+
+    const addResult = await addUserToTeam(tx, {
+      tenancy,
+      teamId: params.team_id,
+      userId: params.user_id,
+      type: 'member',
+    });
+
+    // Workflow platform events ride the entity transaction (transactional
+    // outbox); the Svix webhooks below stay fire-and-forget post-commit.
+    await enqueueWorkflowEvent(tx, { tenancy, type: "team_membership.created", payload: { team_id: params.team_id, user_id: params.user_id } });
+    for (const permissionId of addResult.directPermissionIds) {
+      await enqueueWorkflowEvent(tx, { tenancy, type: "team_permission.created", payload: { id: permissionId, team_id: params.team_id, user_id: params.user_id } });
+    }
+
+    return addResult;
+  });
+
+  const data = {
+    team_id: params.team_id,
+    user_id: params.user_id,
+  };
+
+  runAsynchronouslyAndWaitUntil((async () => {
+    await sendTeamMembershipCreatedWebhook({
+      projectId: tenancy.project.id,
+      data,
+    });
+
+    await Promise.all(
+      result.directPermissionIds.map((permissionId) =>
+        sendTeamPermissionCreatedWebhook({
+          projectId: tenancy.project.id,
+          data: {
+            id: permissionId,
+            team_id: params.team_id,
+            user_id: params.user_id,
+          }
+        })
+      )
+    );
+  })());
+
+  return data;
+}
+
 export const teamMembershipsCrudHandlers = createLazyProxy(() => createCrudHandlers(teamMembershipsCrud, {
   onPrepare: async ({ auth, params }) => {
     const teamId = params.team_id;
@@ -53,83 +131,7 @@ export const teamMembershipsCrudHandlers = createLazyProxy(() => createCrudHandl
     team_id: yupString().uuid().defined(),
     user_id: userIdOrMeSchema.defined(),
   }),
-  onCreate: async ({ auth, params }) => {
-    const prisma = await getPrismaClientForTenancy(auth.tenancy);
-    const result = await retryTransaction(prisma, async (tx) => {
-      await ensureUserExists(tx, {
-        tenancyId: auth.tenancy.id,
-        userId: params.user_id,
-      });
-
-      await lockTeamForUpdate(tx, {
-        tenancyId: auth.tenancy.id,
-        teamId: params.team_id,
-      });
-
-      await ensureManualEnrollmentAllowed(tx, auth.tenancy.id, params.team_id);
-      await ensureTeamMembershipDoesNotExist(tx, {
-        tenancyId: auth.tenancy.id,
-        teamId: params.team_id,
-        userId: params.user_id
-      });
-
-      const user = await tx.projectUser.findUnique({
-        where: {
-          tenancyId_projectUserId: {
-            tenancyId: auth.tenancy.id,
-            projectUserId: params.user_id,
-          },
-        },
-      });
-
-      if (!user) {
-        throw new KnownErrors.UserNotFound();
-      }
-
-      const addResult = await addUserToTeam(tx, {
-        tenancy: auth.tenancy,
-        teamId: params.team_id,
-        userId: params.user_id,
-        type: 'member',
-      });
-
-      // Workflow platform events ride the entity transaction (transactional
-      // outbox); the Svix webhooks below stay fire-and-forget post-commit.
-      await enqueueWorkflowEvent(tx, { tenancy: auth.tenancy, type: "team_membership.created", payload: { team_id: params.team_id, user_id: params.user_id } });
-      for (const permissionId of addResult.directPermissionIds) {
-        await enqueueWorkflowEvent(tx, { tenancy: auth.tenancy, type: "team_permission.created", payload: { id: permissionId, team_id: params.team_id, user_id: params.user_id } });
-      }
-
-      return addResult;
-    });
-
-    const data = {
-      team_id: params.team_id,
-      user_id: params.user_id,
-    };
-
-    runAsynchronouslyAndWaitUntil((async () => {
-      await sendTeamMembershipCreatedWebhook({
-        projectId: auth.project.id,
-        data,
-      });
-
-      await Promise.all(
-        result.directPermissionIds.map((permissionId) =>
-          sendTeamPermissionCreatedWebhook({
-            projectId: auth.project.id,
-            data: {
-              id: permissionId,
-              team_id: params.team_id,
-              user_id: params.user_id,
-            }
-          })
-        )
-      );
-    })());
-
-    return data;
-  },
+  onCreate: async ({ auth, params }) => await createTeamMembership(auth.tenancy, params, 'direct'),
   onDelete: async ({ auth, params }) => {
     const prisma = await getPrismaClientForTenancy(auth.tenancy);
     await retryTransaction(prisma, async (tx) => {

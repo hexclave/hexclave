@@ -1,5 +1,4 @@
-import { StatusError } from "@hexclave/shared/dist/utils/errors";
-import { teamMembershipsCrudHandlers } from "@/app/api/latest/team-memberships/crud";
+import { createTeamMembership } from "@/app/api/latest/team-memberships/crud";
 import { logUserRestrictedInBackground } from "@/lib/compliance-events";
 import { getItemQuantityForCustomer } from "@/lib/payments/customer-data";
 import { arePlanLimitsEnforced, UNLIMITED_ITEM_CAPACITY } from "@/lib/plan-entitlements";
@@ -156,13 +155,7 @@ export const POST = createSmartRouteHandler({
       });
 
       if (!oldMembership) {
-        await teamMembershipsCrudHandlers.adminCreate({
-          tenancy: auth.tenancy,
-          team_id: invitationData.team_id,
-          user_id: userId,
-          allowedErrorTypes: [StatusError],
-          data: {},
-        });
+        await createTeamMembership(auth.tenancy, { team_id: invitationData.team_id, user_id: userId }, 'invitation');
       }
     });
 

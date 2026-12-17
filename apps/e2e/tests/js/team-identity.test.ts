@@ -59,6 +59,7 @@ it("manages assigned team SSO and checks the end-user session from both SDKs", a
   await expect(clientTeam.updateIdentity({ ...policy, providerId: null })).rejects.toThrow();
   await expect(clientTeam.updateIdentity({ ...policy, requireSso: true })).rejects.toThrow();
   await expect(clientTeam.updateIdentity({ ...policy, defaultPermissionIds: ["not-allowed"] })).rejects.toThrow();
+  await employee.grantPermission(team, "$read_members");
   const updated = { ...policy, autoJoin: true, defaultPermissionIds: ["$read_members"] };
   expect(await clientTeam.updateIdentity(updated)).toMatchObject(updated);
   expect(await team.getIdentity()).toMatchObject(updated);

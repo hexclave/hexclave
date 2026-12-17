@@ -90,7 +90,7 @@ export const {
   createOutputSchema: userApiKeysCreateOutputSchema,
 } = createApiKeyCrud("user", {
   user_id: userIdOrMeSchema.defined(),
-  member_team_id: yupString().uuid().optional(),
+  member_team_id: yupString().uuid().optional().meta({ openapiField: { description: "Bind the personal key to this team membership. Removing the membership invalidates the key." } }),
 });
 export type UserApiKeysCrud = CrudTypeOf<typeof userApiKeysCrud>;
 

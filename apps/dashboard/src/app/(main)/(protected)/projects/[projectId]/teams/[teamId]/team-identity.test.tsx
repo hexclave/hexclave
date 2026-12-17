@@ -3,7 +3,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { TeamIdentitySection } from "./team-identity";
-import type { TeamIdentity } from "./team-identity-api";
+import { teamIdentityApi, type TeamIdentity } from "./team-identity-api";
 
 const adminApp = vi.hoisted(() => ({ projectId: "project/1" }));
 const request = vi.hoisted(() => vi.fn<[app: object, path: string, init: RequestInit], Promise<Response>>());
@@ -144,4 +144,13 @@ describe("Team identity settings", () => {
     expect(autoJoin.getAttribute("aria-checked")).toBe("false");
     expect(request).toHaveBeenLastCalledWith(adminApp, `${path}/scim-token`, { method: "DELETE" });
   });
+});
+
+it("shows the backend message without exposing gateway pages or raw JSON", async () => {
+  const api = teamIdentityApi(adminApp, "team");
+  const conflict = Response.json({ message: "Provider changed", code: "CONFLICT" }, { status: 409 });
+  request.mockResolvedValueOnce(conflict);
+  await expect(api.load()).rejects.toMatchObject({ message: "Provider changed", cause: conflict });
+  request.mockResolvedValueOnce(new Response("<html>Forbidden</html>", { status: 403, headers: { "content-type": "text/html" } }));
+  await expect(api.load()).rejects.toThrow(/Could not confirm/);
 });

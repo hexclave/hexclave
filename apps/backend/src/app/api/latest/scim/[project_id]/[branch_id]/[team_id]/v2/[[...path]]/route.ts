@@ -44,7 +44,7 @@ async function handleScim(request: SmartRequest): Promise<Response> {
       const origin = getApiUrlForRequest(request);
       const baseUrl = `${origin}/api/v1/scim/${encodeURIComponent(projectId)}/${encodeURIComponent(branchId)}/${encodeURIComponent(teamId)}/v2`;
       if (resource !== "users") {
-        if (method !== "GET") throw new ScimError(405, "Only GET is supported for discovery.");
+        if (method !== "GET") throw new ScimError(405, "Only GET is supported for discovery.", undefined, "GET, HEAD");
         return discoveryResponse(baseUrl, resource, id);
       }
 
@@ -60,7 +60,7 @@ async function handleScim(request: SmartRequest): Promise<Response> {
           });
           return listResponse(rows.map(row => userResource(row, baseUrl)), totalResults, startIndex);
         }
-        if (method !== "POST") throw new ScimError(405, "Use GET or POST on the Users collection.");
+        if (method !== "POST") throw new ScimError(405, "Use GET or POST on the Users collection.", undefined, "GET, HEAD, POST");
         const fields = replacementFields(parseBody(request, text));
         const user = await users.create({ data: { ...directory, ...fields } });
         const body = userResource(user, baseUrl);
@@ -77,7 +77,7 @@ async function handleScim(request: SmartRequest): Promise<Response> {
         await users.delete({ where });
         return scimResponse(null, 204);
       }
-      if (method !== "PUT" && method !== "PATCH") throw new ScimError(405, "Use GET, PUT, PATCH, or DELETE on a user.");
+      if (method !== "PUT" && method !== "PATCH") throw new ScimError(405, "Use GET, PUT, PATCH, or DELETE on a user.", undefined, "GET, HEAD, PUT, PATCH, DELETE");
       const body = parseBody(request, text);
       const data = method === "PUT" ? replacementFields(body, current.active) : patchedFields(body, current);
       const unchanged = current.userName === data.userName && current.externalId === data.externalId

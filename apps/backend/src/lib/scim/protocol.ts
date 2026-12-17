@@ -13,17 +13,20 @@ export function scimResponse(body: unknown, status = 200, headers?: HeadersInit)
 }
 
 export class ScimError extends Error {
-  constructor(readonly status: number, detail: string, readonly scimType?: string) {
+  constructor(readonly status: number, detail: string, readonly scimType?: string, readonly allow?: string) {
     super(detail);
   }
 
   response() {
+    const headers = new Headers();
+    if (this.status === 401) headers.set("www-authenticate", 'Bearer realm="SCIM"');
+    if (this.allow) headers.set("allow", this.allow);
     return scimResponse({
       schemas: [`${messages}:Error`],
       status: String(this.status),
       scimType: this.scimType,
       detail: this.message,
-    }, this.status, this.status === 401 ? { "www-authenticate": 'Bearer realm="SCIM"' } : undefined);
+    }, this.status, headers);
   }
 }
 

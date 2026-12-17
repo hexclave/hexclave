@@ -12,8 +12,8 @@ ALTER TABLE "ProjectUserAuthorizationCode" ADD COLUMN "teamSso" JSONB;
 ALTER TABLE "ProjectApiKey"
     ADD COLUMN "memberTeamId" UUID,
     ADD CONSTRAINT "ProjectApiKey_owner_check" CHECK (
-        num_nonnulls("projectUserId", "teamId") = 1
-        AND ("memberTeamId" IS NULL OR "projectUserId" IS NOT NULL)
+        -- Only constrain the new key type. Legacy rows may predate owner validation.
+        "memberTeamId" IS NULL OR ("projectUserId" IS NOT NULL AND "teamId" IS NULL)
     ) NOT VALID,
     ADD CONSTRAINT "ProjectApiKey_tenancyId_projectUserId_memberTeamId_fkey"
         FOREIGN KEY ("tenancyId", "projectUserId", "memberTeamId")

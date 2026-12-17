@@ -1139,7 +1139,8 @@ model ProjectApiKey {
   description       String
   isPublic          Boolean
 
-  // exactly one of [teamId] or [projectUserId] must be set
+  // Exactly one owner: teamId or projectUserId. Only membership-bound personal
+  // keys set memberTeamId; they require projectUserId and a null teamId.
   teamId        String? @db.Uuid
   projectUserId String? @db.Uuid
   memberTeamId  String? @db.Uuid

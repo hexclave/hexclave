@@ -26,7 +26,7 @@ function MemberApiKeys({ team }: { team: Team }) {
       <Section title={t("Personal API keys for this team")} description={description}>
         <Button onClick={() => setOpen(true)}>{t("Create personal API key")}</Button>
       </Section>
-      {apiKeys.length > 0 && <ApiKeyTable apiKeys={apiKeys} />}
+      <ApiKeyTable apiKeys={apiKeys} />
       <CreateApiKeyDialog<"user">
         open={open}
         onOpenChange={setOpen}

@@ -56,8 +56,8 @@ export const postMigration = async (sql: Sql, ctx: Awaited<ReturnType<typeof pre
       "tenancyId", "id", "secretApiKey", "updatedAt", "description", "isPublic", "projectUserId", "teamId", "memberTeamId"
     ) VALUES (${tenancyId}, ${randomUUID()}, ${randomUUID()}, NOW(), 'scoped', false, ${user}, ${team}, ${scope})
   `;
-  await expect(addKey(null, null, null)).rejects.toThrow(/ProjectApiKey_owner_check/);
-  await expect(addKey(projectUserId, teamId, null)).rejects.toThrow(/ProjectApiKey_owner_check/);
+  await expect(addKey(null, null, teamId)).rejects.toThrow(/ProjectApiKey_owner_check/);
+  await expect(addKey(projectUserId, teamId, teamId)).rejects.toThrow(/ProjectApiKey_owner_check/);
   await expect(addKey(null, teamId, teamId)).rejects.toThrow(/ProjectApiKey_owner_check/);
   await expect(addKey(projectUserId, null, otherTeamId)).rejects.toThrow(/ProjectApiKey_tenancyId_projectUserId_memberTeamId_fkey/);
 

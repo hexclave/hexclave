@@ -18,7 +18,7 @@ const mock = vi.hoisted(() => {
     },
     projectUser: { findUniqueOrThrow: vi.fn(async () => ({ projectUserId: "user", requiresTotpMfa: false })) },
   };
-  return { tenancy, session, code, prisma, grant: vi.fn(), sign: vi.fn(async () => "access-token"), mfa: vi.fn(async () => new Error("MFA required")), pending: vi.fn() };
+  return { tenancy, session, code, prisma, createSession: vi.fn(async () => session), grant: vi.fn(), sign: vi.fn(async () => "access-token"), mfa: vi.fn(async () => new Error("MFA required")), pending: vi.fn() };
 });
 
 vi.mock("@/generated/prisma/client", () => ({ Prisma: { PrismaClientKnownRequestError: class extends Error {} } }));
@@ -35,7 +35,7 @@ vi.mock("@/lib/tenancies", () => ({
   getTenancy: async () => mock.tenancy,
 }));
 vi.mock("@/lib/tokens", () => ({
-  createRefreshTokenObj: async () => mock.session,
+  createRefreshTokenObj: mock.createSession,
   isRefreshTokenValid: async () => true,
   generateAccessTokenFromRefreshTokenIfValid: mock.sign,
 }));
@@ -144,6 +144,7 @@ it("does not recreate a revoked session or grant its replacement", async () => {
   mock.prisma.projectUserRefreshToken.updateManyAndReturn.mockResolvedValueOnce([]);
   await issue();
   await expect(exchange()).rejects.toThrow(/refresh token/i);
-  expect(mock.prisma.projectUserRefreshToken.upsert).not.toHaveBeenCalled();
+  expect(mock.createSession).toHaveBeenCalledOnce();
+  expect(mock.sign).not.toHaveBeenCalled();
   expect(mock.grant).not.toHaveBeenCalled();
 });

@@ -71,8 +71,13 @@ export async function ensureTeamSso(auth: Session & Pick<SmartRequestAuth, 'type
   if (denied.size > 0) throw new StatusError(StatusError.Forbidden, 'Sign in through the team’s identity provider with an active account to access this team.');
 }
 
-export async function ensureManualEnrollmentAllowed(tx: PrismaTransaction, tenancyId: string, teamId: string) {
-  const identity = await tx.teamIdentity.findUnique({ where: { tenancyId_teamId: { tenancyId, teamId } }, select: { scimTokenHash: true } });
+export async function ensureManualEnrollmentAllowed(tx: PrismaTransaction, tenancyId: string, teamId: string, source: 'direct' | 'invitation') {
+  const identity = await tx.teamIdentity.findUnique({ where: { tenancyId_teamId: { tenancyId, teamId } }, select: { scimTokenHash: true, requireSso: true } });
+  // Proof belongs to an existing membership. Only the IdP or explicit admin
+  // provisioning can enroll a new member when SSO is mandatory.
+  if (source === 'invitation' && identity?.requireSso) {
+    throw new StatusError(StatusError.Conflict, 'This team requires SSO. Use its sign-in link or ask an administrator to add you.');
+  }
   if (identity?.scimTokenHash != null) {
     throw new StatusError(StatusError.Conflict, 'Provision this member through the team’s SCIM directory instead.');
   }

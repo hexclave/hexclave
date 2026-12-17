@@ -97,3 +97,22 @@ it("returns an empty 204 with a request ID after deleting a bound user", async (
   expect(removeManagedMembership).toHaveBeenCalledWith(current.projectUserId);
   expect(tx.teamDirectoryUser.delete).toHaveBeenCalledOnce();
 });
+
+it.each([
+  ["Schemas", "GET, HEAD"],
+  ["Users", "GET, HEAD, POST"],
+  [`Users/${userId}`, "GET, HEAD, PUT, PATCH, DELETE"],
+])("advertises allowed methods for %s", async (path, allow) => {
+  tx.teamDirectoryUser.findUnique.mockResolvedValue(current);
+  const method = path === "Users" ? "PATCH" : "POST";
+  const handler = method === "PATCH" ? PATCH : POST;
+  const result = await handler(new Request(url, { method, headers }), options(...path.split("/")));
+  expect(result.status).toBe(405);
+  expect(result.headers.get("allow")).toBe(allow);
+});
+
+it("advertises PATCH support through authenticated service discovery", async () => {
+  const response = await GET(new Request(url.replace(/Users$/, "ServiceProviderConfig"), { headers }), options("ServiceProviderConfig"));
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({ patch: { supported: true } });
+});

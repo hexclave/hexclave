@@ -1,7 +1,7 @@
 import { getPrismaClientForTenancy } from '@/prisma-client';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { completeTeamSso, getOidcFingerprint, withScimDirectory } from './team-identity';
-import { getTeamIdentityAccess, inaccessibleTeamIds, memberCredentialVersion } from './team-identity-access';
+import { ensureManualEnrollmentAllowed, getTeamIdentityAccess, inaccessibleTeamIds, memberCredentialVersion } from './team-identity-access';
 import { matchesDirectoryUser } from './team-identity-policy';
 import { getSoleTenancyFromProjectBranch } from './tenancies';
 
@@ -155,4 +155,15 @@ it('binds external credentials to active directory membership and the team revoc
     tx.teamMember.findUnique.mockResolvedValue({ membershipId: 'first', team: { ...team, identity: invalid } });
     expect(await check()).toBeNull();
   }
+});
+
+it('checks the current enrollment policy even for invitations sent before SSO was required', async () => {
+  const { db, policy } = await fixture();
+  const enroll = (source: 'invitation' | 'direct') => ensureManualEnrollmentAllowed(db, tenancy.id, teamId, source);
+  await expect(enroll('direct')).rejects.toThrow(/SCIM/);
+  tx.teamIdentity.findUnique.mockResolvedValue({ ...policy, scimTokenHash: null });
+  await expect(enroll('invitation')).rejects.toThrow(/requires SSO/);
+  await expect(enroll('direct')).resolves.toBeUndefined();
+  tx.teamIdentity.findUnique.mockResolvedValue(null);
+  await expect(enroll('invitation')).resolves.toBeUndefined();
 });

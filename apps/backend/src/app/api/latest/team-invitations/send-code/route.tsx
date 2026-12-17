@@ -49,7 +49,7 @@ export const POST = createSmartRouteHandler({
           recursive: true,
         });
       }
-      await ensureManualEnrollmentAllowed(tx, auth.tenancy.id, body.team_id);
+      await ensureManualEnrollmentAllowed(tx, auth.tenancy.id, body.team_id, 'invitation');
     });
 
     const codeObj = await teamInvitationCodeHandler.sendCode({

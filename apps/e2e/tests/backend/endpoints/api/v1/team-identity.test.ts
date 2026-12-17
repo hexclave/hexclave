@@ -1,5 +1,5 @@
 import { it } from '../../../../helpers';
-import { Auth, Project, Team, niceBackendFetch } from '../../../backend-helpers';
+import { Auth, Project, Team, backendContext, createMailbox, niceBackendFetch } from '../../../backend-helpers';
 
 const provider = {
   type: 'custom_oidc', isShared: false, allowSignIn: true,
@@ -55,3 +55,34 @@ it('locks only the managed team for non-SSO sessions, including existing session
   expect((await niceBackendFetch(`${path}/identity/scim-token`, { ...client, method: 'POST' })).status).toBe(403);
   expect((await niceBackendFetch(`/api/v1/teams/${other}`, client)).status).toBe(200);
 });
+
+for (const mode of ['code', 'id']) {
+  it(`rejects an invitation by ${mode} sent before the team required SSO`, async ({ expect }) => {
+    await Project.createAndSwitch();
+    await Project.updateConfig({ 'auth.oauth.providers.work': provider });
+    await Auth.fastSignUp();
+    const { teamId } = await Team.createWithCurrentAsCreator();
+    const mailbox = createMailbox();
+    backendContext.set({ userAuth: null });
+    const sendTeamInvitationResponse = await niceBackendFetch('/api/v1/team-invitations/send-code', {
+      accessType: 'server', method: 'POST',
+      body: { email: mailbox.emailAddress, team_id: teamId, callback_url: 'http://localhost:12345/some-callback-url' },
+    });
+    expect(sendTeamInvitationResponse.status).toBe(200);
+    expect((await niceBackendFetch(`/api/v1/teams/${teamId}/identity`, {
+      accessType: 'server', method: 'PUT', body: policy,
+    })).status).toBe(200);
+    backendContext.set({ mailbox, userAuth: null });
+    const { userId } = await Auth.fastSignUp({ primary_email: mailbox.emailAddress, primary_email_verified: true });
+    const messages = await mailbox.waitForMessagesWithSubject('join');
+    const code = messages.at(-1)?.body?.text.match(/[?&]code=([a-zA-Z0-9_-]+)/)?.[1];
+    expect(code).toBeTruthy();
+    const response = mode === 'code'
+      ? await niceBackendFetch('/api/v1/team-invitations/accept', { accessType: 'client', method: 'POST', body: { code } })
+      : await niceBackendFetch(`/api/v1/team-invitations/${sendTeamInvitationResponse.body.id}/accept?user_id=me`, { accessType: 'client', method: 'POST' });
+    expect(response.status).toBe(409);
+    const members = await niceBackendFetch(`/api/v1/users?team_id=${teamId}`, { accessType: 'server' });
+    expect(members.status).toBe(200);
+    expect(members.body.items).not.toContainEqual(expect.objectContaining({ id: userId }));
+  });
+}

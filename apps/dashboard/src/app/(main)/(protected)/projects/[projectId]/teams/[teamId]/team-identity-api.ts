@@ -25,13 +25,31 @@ export function identityPolicy({ provider_id, require_sso, auto_join, default_pe
   return { provider_id, require_sso, auto_join, default_permission_ids };
 }
 
+async function identityErrorDetail(response: Response) {
+  if (response.status < 400 || response.status >= 500) return "";
+  const type = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+  const body = (await response.text()).trim();
+  if (type === "application/json" || type?.endsWith("+json") || body.startsWith("{")) {
+    try {
+      const error: unknown = JSON.parse(body);
+      if (error && typeof error === "object" && "message" in error && typeof error.message === "string") {
+        return error.message.trim();
+      }
+    } catch {
+      // Malformed responses use the same fallback as gateway errors.
+    }
+    return "";
+  }
+  return type === "text/plain" && !/^[<\[]/.test(body) ? body : "";
+}
+
 export function teamIdentityApi(adminApp: object, teamId: string) {
   const path = `/teams/${encodeURIComponent(teamId)}/identity`;
 
   async function request(url: string, options: RequestInit) {
     const response = await sendInternalAdminRequest(adminApp, url, options);
     if (!response.ok) {
-      const detail = response.status >= 400 && response.status < 500 ? (await response.text()).trim() : "";
+      const detail = await identityErrorDetail(response);
       const fallback = response.status === 409
         ? "The provider may already belong to another team, or its configuration changed. Refresh and check the provider before trying again."
         : "Could not confirm this change. Refresh to check the current team settings before retrying.";

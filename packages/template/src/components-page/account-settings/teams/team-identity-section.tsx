@@ -137,7 +137,7 @@ function IdentityPolicyDialog({ team, identity, verified, onSave, onClose }: {
     confirmText={enabling ? t("Requiring SSO revokes all existing personal keys for this team. Members must sign in through the team provider to regain access.") : undefined}
     okButton={{
       label: t("Save policy"),
-      props: unavailable.length > 0 ? { disabled: true } : undefined,
+      props: { disabled: saving || unavailable.length > 0 },
       onClick: async () => {
         setFailed(false);
         setSaving(true);

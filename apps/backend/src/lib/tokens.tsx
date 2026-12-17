@@ -1,7 +1,7 @@
 import { visibleSelectedTeamId } from "./team-identity-access";
 import { usersCrudHandlers } from '@/app/api/latest/users/crud';
 import { withExternalDbSyncUpdate } from '@/lib/external-db-sync';
-import { getPrismaClientForTenancy, globalPrismaClient, rawQuery, RawQuery } from '@/prisma-client';
+import { getPrismaClientForTenancy, globalPrismaClient, type PrismaClientTransaction, rawQuery, RawQuery, retryTransaction } from '@/prisma-client';
 import { KnownErrors } from '@hexclave/shared';
 import type { UsersCrud } from "@hexclave/shared/dist/interface/crud/users";
 import type { RestrictedReason } from "@hexclave/shared/dist/schema-fields";
@@ -664,19 +664,19 @@ type CreateRefreshTokenOptions = {
 }
 
 type CreateAuthTokensOptions = CreateRefreshTokenOptions & {
-  beforeAccessToken?: (refreshToken: string) => Promise<void>,
+  initializeSession?: (tx: PrismaClientTransaction, sessionId: string) => Promise<(() => void) | undefined>,
   // See `apiUrl` on GenerateAccessTokenOptions — flows through to the signed
   // access token's `iss` claim.
   apiUrl: string,
 };
 
-export async function createRefreshTokenObj(options: CreateRefreshTokenOptions) {
+export async function createRefreshTokenObj(options: CreateRefreshTokenOptions, db: PrismaClientTransaction = globalPrismaClient) {
   options.expiresAt ??= new Date(Date.now() + 1000 * 60 * 60 * 24 * 365);
   options.isImpersonation ??= false;
 
   const refreshToken = generateSecureRandomString();
 
-  const refreshTokenObj = await globalPrismaClient.projectUserRefreshToken.create({
+  const refreshTokenObj = await db.projectUserRefreshToken.create({
     data: {
       tenancyId: options.tenancy.id,
       projectUserId: options.projectUserId,
@@ -690,8 +690,14 @@ export async function createRefreshTokenObj(options: CreateRefreshTokenOptions) 
 }
 
 export async function createAuthTokens(options: CreateAuthTokensOptions) {
-  const refreshTokenObj = await createRefreshTokenObj(options);
-  await options.beforeAccessToken?.(refreshTokenObj.refreshToken);
+  const { initializeSession } = options;
+  const { refreshTokenObj, notify } = initializeSession
+    ? await retryTransaction(globalPrismaClient, async tx => {
+      const session = await createRefreshTokenObj(options, tx);
+      return { refreshTokenObj: session, notify: await initializeSession(tx, session.id) };
+    })
+    : { refreshTokenObj: await createRefreshTokenObj(options), notify: undefined };
+  notify?.();
 
   const accessToken = await generateAccessTokenFromRefreshTokenIfValid({
     tenancy: options.tenancy,

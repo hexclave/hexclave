@@ -1,5 +1,4 @@
-import { StatusError } from "@hexclave/shared/dist/utils/errors";
-import { teamMembershipsCrudHandlers } from "@/app/api/latest/team-memberships/crud";
+import { createTeamMembership } from "@/app/api/latest/team-memberships/crud";
 import { logUserRestrictedInBackground } from "@/lib/compliance-events";
 import { sendEmailFromDefaultTemplate } from "@/lib/emails";
 import { getItemQuantityForCustomer } from "@/lib/payments/customer-data";
@@ -128,13 +127,7 @@ export const teamInvitationCodeHandler = createVerificationCodeHandler({
     });
 
     if (!oldMembership) {
-      await teamMembershipsCrudHandlers.adminCreate({
-        tenancy,
-        team_id: data.team_id,
-        user_id: user.id,
-        allowedErrorTypes: [StatusError],
-        data: {},
-      });
+      await createTeamMembership(tenancy, { team_id: data.team_id, user_id: user.id }, 'invitation');
     }
 
     return {

@@ -76,6 +76,7 @@ export function ScimSection({ team, identity, onIssue, onDisable }: {
         : t("Enabling SCIM turns off automatic enrollment, resets every team SSO session and revokes existing personal keys for this team. Everyone, including team managers, must be provisioned and sign in with a verified directory account. A project administrator can restore access.")}
     confirmText={action === "enable" ? t("I understand I will lose team access until my account is provisioned and I sign in again.") : undefined}
     okButton={{
+      props: { disabled: saving },
       label: action === "disable" ? t("Disable SCIM") : label,
       onClick: async () => {
         setFailed(false);
