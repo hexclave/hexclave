@@ -1,3 +1,4 @@
+import { ensureManualEnrollmentAllowed } from "@/lib/team-identity-access";
 import { createTeamMembership } from "@/app/api/latest/team-memberships/crud";
 import { logUserRestrictedInBackground } from "@/lib/compliance-events";
 import { sendEmailFromDefaultTemplate } from "@/lib/emails";
@@ -70,6 +71,10 @@ export const teamInvitationCodeHandler = createVerificationCodeHandler({
     });
 
     return codeObj;
+  },
+  async validate(tenancy, _method, data) {
+    const prisma = await getPrismaClientForTenancy(tenancy);
+    await ensureManualEnrollmentAllowed(prisma.$primary(), tenancy.id, data.team_id, 'invitation');
   },
   async handler(tenancy, {}, data, body, user) {
     if (!user) throw new KnownErrors.UserAuthenticationRequired;

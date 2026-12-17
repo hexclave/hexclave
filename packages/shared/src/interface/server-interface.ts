@@ -71,7 +71,7 @@ export class HexclaveServerInterface extends HexclaveClientInterface {
 
   async checkTeamMemberAccess(teamId: string, options: { userId: string, membershipVersion?: string }) {
     const response = await this.sendServerRequest(urlString`/teams/${teamId}/identity/member-access`, {
-      method: "POST", cache: "no-store", headers: { "Content-Type": "application/json" },
+      method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ user_id: options.userId, membership_version: options.membershipVersion }),
     }, null);
     const result = await yupObject({

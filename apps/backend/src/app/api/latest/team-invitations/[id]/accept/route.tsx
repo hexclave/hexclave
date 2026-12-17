@@ -1,3 +1,4 @@
+import { ensureManualEnrollmentAllowed } from "@/lib/team-identity-access";
 import { createTeamMembership } from "@/app/api/latest/team-memberships/crud";
 import { logUserRestrictedInBackground } from "@/lib/compliance-events";
 import { getItemQuantityForCustomer } from "@/lib/payments/customer-data";
@@ -90,6 +91,9 @@ export const POST = createSmartRouteHandler({
     if (!matchingChannel) {
       throw new KnownErrors.VerificationCodeNotFound();
     }
+
+    // Reject blocked enrollment before consuming the invitation. Membership creation rechecks under lock.
+    await ensureManualEnrollmentAllowed(prisma.$primary(), auth.tenancy.id, invitationData.team_id, 'invitation');
 
     // Atomically mark the invitation as used before creating the membership.
     // This uses globalPrismaClient (not a tenancy transaction), so it must happen

@@ -2,6 +2,7 @@
 
 import { yupResolver } from "@hookform/resolvers/yup";
 import { yupObject, yupString } from '@hexclave/shared/dist/schema-fields';
+import { captureError } from '@hexclave/shared/dist/utils/errors';
 import { runAsynchronouslyWithAlert } from '@hexclave/shared/dist/utils/promises';
 import { ActionDialog, Button, CopyField, Input, Label, Typography } from '@hexclave/ui';
 import { useState } from "react";
@@ -79,7 +80,10 @@ export function CreateApiKeyDialog<Type extends ApiKeyType = ApiKeyType>(props: 
       description={props.description ?? t('API keys grant programmatic access to your account.')}
     >
       <form
-        onSubmit={event => runAsynchronouslyWithAlert(handleSubmit(onSubmit)(event))}
+        onSubmit={event => runAsynchronouslyWithAlert(handleSubmit(onSubmit)(event), {
+          noErrorLogging: true,
+          onError: error => captureError('Failed to create API key', error),
+        })}
         className="space-y-4"
       >
         <div className="space-y-2">

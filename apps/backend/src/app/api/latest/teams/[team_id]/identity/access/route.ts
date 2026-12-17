@@ -1,5 +1,5 @@
 import { getTeamIdentityAccess } from '@/lib/team-identity-access';
-import { getPrismaClientForTenancy, retryTransaction } from '@/prisma-client';
+import { getPrismaClientForTenancy } from '@/prisma-client';
 import { createSmartRouteHandler } from '@/route-handlers/smart-route-handler';
 import { yupBoolean, yupObject, yupString } from '@hexclave/shared/dist/schema-fields';
 import { identityRequest, jsonResponse } from '../schemas';
@@ -15,7 +15,7 @@ export const GET = createSmartRouteHandler({
   }).defined()),
   async handler({ auth, params }) {
     const db = await getPrismaClientForTenancy(auth.tenancy);
-    const body = await retryTransaction(db, tx => getTeamIdentityAccess(tx, auth, params.team_id));
+    const body = await getTeamIdentityAccess(db.$primary(), auth, params.team_id);
     return { statusCode: 200, bodyType: 'json', body };
   },
 });

@@ -164,13 +164,13 @@ function IdentityPolicyDialog({ team, identity, verified, onSave, onClose }: {
       {identity.scimEnabled && <Typography type="footnote" variant="secondary">{t("Automatic enrollment is off while SCIM is enabled. Only active, provisioned users can join.")}</Typography>}
       <fieldset className="flex flex-col gap-2">
         <legend className="text-sm font-medium mb-1">{t("Default permissions for new members")}</legend>
-        <Typography type="footnote" variant="secondary">{t("Only permissions you can grant appear here. Existing members are not changed.")}</Typography>
-        {identity.availablePermissionIds.length === 0 && <Typography type="label">{t("No team permissions available.")}</Typography>}
-        {identity.availablePermissionIds.map(id => <Label key={id} className="flex items-center gap-2 break-all">
+        <Typography type="footnote" variant="secondary">{t("Changes apply only to new members.")}</Typography>
+        {identity.availablePermissionIds.length === 0 && unavailable.length === 0 && <Typography type="label">{t("No team permissions available.")}</Typography>}
+        {[...identity.availablePermissionIds, ...unavailable].map(id => <Label key={id} className="flex items-center gap-2 break-all">
           <Checkbox disabled={saving} checked={permissions.includes(id)} onCheckedChange={value => setPermissions(current => value === true ? [...current, id] : current.filter(item => item !== id))} />
           {id}
         </Label>)}
-        {unavailable.length > 0 && <Typography variant="destructive" type="label" className="break-all">{t("Ask a project administrator to update these permissions before saving: {ids}", { ids: unavailable.join(", ") })}</Typography>}
+        {unavailable.length > 0 && <Typography variant="destructive" type="label" className="break-all">{t("Uncheck permissions you cannot grant before saving: {ids}", { ids: unavailable.join(", ") })}</Typography>}
       </fieldset>
       {failed && <Typography role="alert" variant="destructive">{t("Could not save this policy. Check your permissions and SSO session, then try again.")}</Typography>}
     </div>

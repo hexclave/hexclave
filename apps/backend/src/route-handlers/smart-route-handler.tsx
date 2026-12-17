@@ -340,7 +340,10 @@ export function createSmartRouteHandler<
     try {
       bodyBuffer = await req.arrayBuffer();
     } catch (error) {
-      if (rawBody && isRequestBodyTooLargeError(error)) return rawBody.onTooLarge();
+      if (rawBody && isRequestBodyTooLargeError(error)) {
+        const body = rawBody.onTooLarge();
+        return await createResponse(req, requestId, { statusCode: body.status, bodyType: "response", body });
+      }
       throw error;
     }
     const smartRequest = await createSmartRequest(req, bodyBuffer, options, rawBody ? "raw" : "parsed");

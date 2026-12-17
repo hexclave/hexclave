@@ -153,6 +153,12 @@ it("only deprovisions a bound account, retaining its binding across deactivation
   expect(await members()).toEqual([]);
   expect((await setActive(true)).body.active).toBe(true);
   expect(await members()).toEqual([]);
+  await withInternalDatabase(async client => {
+    const binding = await client.query(`
+      SELECT "projectUserId", subject FROM "TeamDirectoryUser" WHERE "teamId" = $1 AND id = $2
+    `, [teamId, created.body.id]);
+    expect(binding.rows).toEqual([{ projectUserId: userId, subject: "bound" }]);
+  });
   const manual = await niceBackendFetch(`/api/v1/team-memberships/${teamId}/${userId}`, {
     method: "POST", accessType: "server", body: {},
   });
@@ -160,4 +166,19 @@ it("only deprovisions a bound account, retaining its binding across deactivation
   expect((await send(path, "DELETE")).status).toBe(204);
   expect(await members()).toEqual([]);
   expect((await niceBackendFetch(`/api/v1/users/${encodeURIComponent(userId)}`, { accessType: "server" })).status).toBe(200);
+});
+
+it("rejects email invitations when SCIM controls enrollment even without mandatory SSO", async ({ expect }) => {
+  await Project.createAndSwitch();
+  const { teamId } = await createDirectory("directory");
+  const policy = await niceBackendFetch(`/api/v1/teams/${teamId}/identity`, {
+    accessType: "server", method: "PUT",
+    body: { provider_id: "directory", require_sso: false, auto_join: false, default_permission_ids: [] },
+  });
+  expect(policy).toMatchObject({ status: 200, body: { scim_enabled: true } });
+  const response = await niceBackendFetch("/api/v1/team-invitations/send-code", {
+    accessType: "server", method: "POST",
+    body: { email: "employee@example.com", team_id: teamId, callback_url: "http://localhost:12345/some-callback-url" },
+  });
+  expect(response.status).toBe(409);
 });

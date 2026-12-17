@@ -83,6 +83,8 @@ it("keeps ingress size errors in SCIM format", async () => {
   vi.spyOn(request, "arrayBuffer").mockRejectedValueOnce({ code: "ERR_BODY_TOO_LARGE" });
   const response = await POST(request, options("Users"));
   expect(response.status).toBe(413);
+  expect(response.headers.get("x-hexclave-request-id")).toBeTruthy();
+  expect(response.headers.get("x-stack-request-id")).toBe(response.headers.get("x-hexclave-request-id"));
   expect(response.headers.get("content-type")).toContain("application/scim+json");
   expect(await response.json()).toMatchObject({ status: "413" });
   expect(withScimDirectory).not.toHaveBeenCalled();

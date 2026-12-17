@@ -14,6 +14,8 @@ Use **OpenID Connect (OIDC)** for sign-in and **SCIM 2.0** for automatic offboar
 3. Under **Teams**, select the team and open **SSO & SCIM**. Select the provider, choose the minimum permissions for new members, and save. These permissions replace project defaults for new SSO members. Existing members retain their permissions.
 4. Choose an enrollment method below. Test the employee link in a fresh browser session, then enable **Require SSO** to restrict this team's access to sessions established through the assigned provider. Linking an account or signing in another way doesn't verify that session.
 
+If the assigned provider is disabled or its issuer or client ID changes, Hexclave blocks team access and membership keys even when SSO is optional and SCIM is off. A project administrator must restore the trusted configuration, approve the new provider, or disconnect it. Deploy the backend before upgrading the prebuilt team settings: if the access check is unavailable, the page offers a retry and keeps team data hidden.
+
 A project administrator or server assigns the provider. Once assigned, members with both `$update_team` and `$remove_members` can manage enrollment, SSO and provisioning from **Account settings → Teams → Authentication & provisioning**. They can only select permissions they hold. A team manager must verify their own session before requiring SSO. Project administrators can recover access from the dashboard.
 
 ### Enroll at sign-in

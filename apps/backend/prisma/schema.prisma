@@ -1150,7 +1150,7 @@ model ProjectApiKey {
   member      TeamMember?  @relation(fields: [tenancyId, projectUserId, memberTeamId], references: [tenancyId, projectUserId, teamId], onDelete: Cascade)
 
   @@id([tenancyId, id])
-  @@index([tenancyId, projectUserId, memberTeamId])
+  @@index([tenancyId, memberTeamId, projectUserId])
 }
 
 enum EmailTemplateType {

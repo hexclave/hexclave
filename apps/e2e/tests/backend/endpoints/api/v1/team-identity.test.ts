@@ -77,12 +77,16 @@ for (const mode of ['code', 'id']) {
     const messages = await mailbox.waitForMessagesWithSubject('join');
     const code = messages.at(-1)?.body?.text.match(/[?&]code=([a-zA-Z0-9_-]+)/)?.[1];
     expect(code).toBeTruthy();
-    const response = mode === 'code'
+    const accept = async () => mode === 'code'
       ? await niceBackendFetch('/api/v1/team-invitations/accept', { accessType: 'client', method: 'POST', body: { code } })
       : await niceBackendFetch(`/api/v1/team-invitations/${sendTeamInvitationResponse.body.id}/accept?user_id=me`, { accessType: 'client', method: 'POST' });
-    expect(response.status).toBe(409);
+    expect((await accept()).status).toBe(409);
     const members = await niceBackendFetch(`/api/v1/users?team_id=${teamId}`, { accessType: 'server' });
     expect(members.status).toBe(200);
     expect(members.body.items).not.toContainEqual(expect.objectContaining({ id: userId }));
+    expect((await niceBackendFetch(`/api/v1/teams/${teamId}/identity`, {
+      accessType: 'server', method: 'PUT', body: { ...policy, require_sso: false },
+    })).status).toBe(200);
+    expect((await accept()).status).toBe(200);
   });
 }

@@ -14,7 +14,7 @@ export const GET = createSmartRouteHandler({
   response: jsonResponse(yupObject({ provider: providerSchema.nullable() }).defined()),
   async handler({ auth: { tenancy }, query: { provider_id: providerId } }) {
     const db = await getPrismaClientForTenancy(tenancy);
-    const policy = await db.teamIdentity.findUnique({
+    const policy = await db.$primary().teamIdentity.findUnique({
       where: { tenancyId_providerId: { tenancyId: tenancy.id, providerId } }, select: { providerFingerprint: true },
     });
     const provider = policy?.providerFingerprint === getOidcFingerprint(tenancy, providerId) ? providerInfo(tenancy, providerId) : null;

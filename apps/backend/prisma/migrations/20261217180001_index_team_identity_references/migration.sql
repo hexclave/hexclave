@@ -1,3 +1,4 @@
+-- Lead with tenancy and team for bulk revocation; the FK lookup matches all three columns.
 -- Membership keys reference the team member; session grants reference the refresh token and its owner.
 -- IF NOT EXISTS checks only the relation name. Check the catalog both before cleanup and
 -- after the concurrent builds, which run in separate transactions on the same connection.
@@ -14,7 +15,7 @@ SELECT expected.index_name, idx.oid IS NOT NULL AS present,
          AND third_key.attname = expected.third_column
          AND i.indoption[0] = 0 AND i.indoption[1] = 0 AND i.indoption[2] = 0 AS matches
 FROM (VALUES
-  ('ProjectApiKey', 'ProjectApiKey_tenancyId_projectUserId_memberTeamId_idx', false, 'projectUserId', 'memberTeamId'),
+  ('ProjectApiKey', 'ProjectApiKey_tenancyId_memberTeamId_projectUserId_idx', false, 'memberTeamId', 'projectUserId'),
   ('ProjectUserRefreshToken', 'ProjectUserRefreshToken_tenancyId_id_projectUserId_key', true, 'id', 'projectUserId')
 ) AS expected(table_name, index_name, is_unique, second_column, third_column)
 JOIN pg_namespace ns ON ns.nspname = current_schema()
@@ -61,8 +62,8 @@ SET lock_timeout = '5s';
 -- SPLIT_STATEMENT_SENTINEL
 -- SINGLE_STATEMENT_SENTINEL
 -- RUN_OUTSIDE_TRANSACTION_SENTINEL
-CREATE INDEX CONCURRENTLY IF NOT EXISTS "ProjectApiKey_tenancyId_projectUserId_memberTeamId_idx"
-    ON /* SCHEMA_NAME_SENTINEL */."ProjectApiKey"("tenancyId", "projectUserId", "memberTeamId");
+CREATE INDEX CONCURRENTLY IF NOT EXISTS "ProjectApiKey_tenancyId_memberTeamId_projectUserId_idx"
+    ON /* SCHEMA_NAME_SENTINEL */."ProjectApiKey"("tenancyId", "memberTeamId", "projectUserId");
 
 -- SPLIT_STATEMENT_SENTINEL
 -- SINGLE_STATEMENT_SENTINEL
