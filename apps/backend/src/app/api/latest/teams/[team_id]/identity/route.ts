@@ -5,7 +5,7 @@ import { yupArray, yupBoolean, yupObject, yupString } from '@hexclave/shared/dis
 import { identityRequest, jsonResponse, providerSchema } from './schemas';
 
 const policy = yupObject({
-  provider_id: yupString().min(1).max(256).nullable().defined().meta({ openapiField: { exampleValue: 'company-oidc' } }),
+  provider_id: yupString().min(1).max(256).nullable().defined().meta({ openapiField: { exampleValue: 'YOUR_PROVIDER_ID' } }),
   require_sso: yupBoolean().defined().meta({ openapiField: { exampleValue: false } }),
   auto_join: yupBoolean().defined().meta({ openapiField: { exampleValue: false } }),
   default_permission_ids: yupArray(yupString().min(1).max(255).defined()).max(100).defined().meta({ openapiField: { exampleValue: [] } }),
@@ -29,7 +29,7 @@ export const GET = createSmartRouteHandler({
 });
 
 export const PUT = createSmartRouteHandler({
-  metadata: { summary: 'Configure team authentication and provisioning', description: 'Updates team enrollment defaults and access policy. Only project administrators and server callers can assign an OIDC provider.', tags: ['Teams'] },
+  metadata: { summary: 'Configure team authentication and provisioning', description: 'Updates team enrollment defaults and access policy. Replace YOUR_PROVIDER_ID with the provider_id from GET /teams/{team_id}/identity. Clients must keep that value, including null for an unconfigured team. Only project administrators and server callers can assign a custom OIDC provider already enabled for sign-in on this project. Sending null for a configured team disconnects the provider, deletes its SCIM directory, and revokes membership keys.', tags: ['Teams'] },
   request: identityRequest.shape({ body: policy.shape({ confirm_provider_change: yupBoolean().optional() }) }),
   response,
   async handler({ auth, params, body }, fullReq) {

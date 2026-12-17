@@ -10105,7 +10105,7 @@
                         "string",
                         "null"
                       ],
-                      "example": "company-oidc"
+                      "example": "YOUR_PROVIDER_ID"
                     },
                     "require_sso": {
                       "type": "boolean",
@@ -10174,7 +10174,7 @@
       },
       "put": {
         "summary": "Configure team authentication and provisioning",
-        "description": "Updates team enrollment defaults and access policy. Only project administrators and server callers can assign an OIDC provider.",
+        "description": "Updates team enrollment defaults and access policy. Replace YOUR_PROVIDER_ID with the provider_id from GET /teams/{team_id}/identity. Clients must keep that value, including null for an unconfigured team. Only project administrators and server callers can assign a custom OIDC provider already enabled for sign-in on this project. Sending null for a configured team disconnects the provider, deletes its SCIM directory, and revokes membership keys.",
         "parameters": [
           {
             "name": "team_id",
@@ -10197,7 +10197,7 @@
                       "string",
                       "null"
                     ],
-                    "example": "company-oidc"
+                    "example": "YOUR_PROVIDER_ID"
                   },
                   "require_sso": {
                     "type": "boolean",
@@ -10224,7 +10224,7 @@
                   "default_permission_ids"
                 ],
                 "example": {
-                  "provider_id": "company-oidc",
+                  "provider_id": "YOUR_PROVIDER_ID",
                   "require_sso": false,
                   "auto_join": false,
                   "default_permission_ids": []
@@ -10250,7 +10250,7 @@
                         "string",
                         "null"
                       ],
-                      "example": "company-oidc"
+                      "example": "YOUR_PROVIDER_ID"
                     },
                     "require_sso": {
                       "type": "boolean",
