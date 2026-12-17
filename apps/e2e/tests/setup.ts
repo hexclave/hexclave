@@ -1,5 +1,5 @@
 import { afterEach, expect } from "vitest";
-import { afterTestFinishesCallbacks } from "./helpers";
+import { afterTestFinishesCallbacks } from "./helpers/test-cleanup";
 
 expect.extend({
   toSatisfy(received: string, predicate: (value: string) => boolean) {

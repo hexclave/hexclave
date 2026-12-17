@@ -3,8 +3,9 @@
 import { HexclaveClientInterface } from "@hexclave/shared";
 import { clerkTokenStore, HexclaveClientApp } from "@hexclave/js";
 import { Result } from "@hexclave/shared/dist/utils/results";
-import { afterEach, vi } from "vitest";
-import { it } from "../helpers";
+// jsdom cannot import the Node-only API helpers.
+// eslint-disable-next-line no-restricted-imports
+import { afterEach, it, vi } from "vitest";
 
 afterEach(() => {
   vi.restoreAllMocks();
