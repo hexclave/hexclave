@@ -164,7 +164,7 @@ export async function visibleSelectedTeamId(tenancy: Tenancy, userId: string, se
           ON r."tenancyId" = g."tenancyId" AND r.id = g."refreshTokenId" AND r."projectUserId" = g."projectUserId"
         WHERE g."tenancyId" = m."tenancyId" AND g."teamId" = m."teamId" AND g."projectUserId" = m."projectUserId"
           AND g."refreshTokenId" = ${refreshId}::uuid AND NOT r."isImpersonation"
-          AND (r."expiresAt" IS NULL OR r."expiresAt" > CURRENT_TIMESTAMP)
+          AND (r."expiresAt" IS NULL OR r."expiresAt" > (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'))
       ) AS verified
     FROM "TeamMember" m LEFT JOIN "TeamIdentity" p ON p."tenancyId" = m."tenancyId" AND p."teamId" = m."teamId"
     WHERE m."tenancyId" = ${tenancy.id}::uuid AND m."teamId" = ${teamId}::uuid
