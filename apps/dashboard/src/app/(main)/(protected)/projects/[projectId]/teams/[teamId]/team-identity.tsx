@@ -294,8 +294,8 @@ function IdentityConfirmation({ teamName, label, warning, confirm, submit, onClo
           const result = await Result.fromPromise(submit());
           setPending(false);
           if (result.status === "error") {
-            setError(result.error instanceof Error && result.error.cause instanceof Response && result.error.cause.status === 409
-              ? "The provider may already belong to another team, or its configuration changed. Refresh and check the provider before trying again."
+            setError(result.error instanceof Error && result.error.cause instanceof Response
+              ? result.error.message
               : "Could not confirm this change. Refresh to check the current team settings before retrying.");
             return "prevent-close";
           }

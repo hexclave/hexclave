@@ -13,7 +13,7 @@ import { runAsynchronouslyAndWaitUntil } from "@/utils/background-tasks";
 import { KnownErrors } from "@hexclave/shared";
 import { teamMembershipsCrud } from "@hexclave/shared/dist/interface/crud/team-memberships";
 import { userIdOrMeSchema, yupObject, yupString } from "@hexclave/shared/dist/schema-fields";
-import { throwErr } from "@hexclave/shared/dist/utils/errors";
+import { StatusError, throwErr } from "@hexclave/shared/dist/utils/errors";
 import { createLazyProxy } from "@hexclave/shared/dist/utils/proxies";
 
 
@@ -133,7 +133,9 @@ export const teamMembershipsCrudHandlers = createLazyProxy(() => createCrudHandl
   onDelete: async ({ auth, params }) => {
     const prisma = await getPrismaClientForTenancy(auth.tenancy);
     await retryTransaction(prisma, async (tx) => {
-      // Users are always allowed to remove themselves from a team
+      const key = { tenancyId: auth.tenancy.id, teamId: params.team_id };
+      await lockTeamForUpdate(tx, key);
+      // Outside SCIM, users can remove themselves from a team
       // Only users with the $remove_members permission can remove other users
       if (auth.type === 'client') {
         const currentUserId = auth.user?.id ?? throwErr(new KnownErrors.CannotGetOwnUserWithoutUser());
@@ -156,6 +158,10 @@ export const teamMembershipsCrudHandlers = createLazyProxy(() => createCrudHandl
         userId: params.user_id,
       });
 
+      const binding = await tx.teamDirectoryUser.findFirst({
+        where: { ...key, projectUserId: params.user_id, active: true }, select: { id: true },
+      });
+      if (binding) throw new StatusError(StatusError.Conflict, 'Deactivate this member in the SCIM directory before removing them.');
       await removeManagedMembership(tx, auth.tenancy, params.team_id, params.user_id);
     });
 

@@ -13,7 +13,7 @@ it("binds personal API keys to a single team and user across client and server o
   await other.addUser(user.id);
   const scope = { memberTeamId: team.id };
   const personal = await user.createApiKey({ ...scope, description: "Deploy", expiresAt: null });
-  const unscoped = await user.createApiKey({ description: "Account", expiresAt: null });
+  const unscoped = await user.createApiKey({ description: "Account", expiresAt: null, memberTeamId: undefined });
   const shared = await team.createApiKey({ description: "Shared", expiresAt: null });
   expect(personal).toMatchObject({ type: "user", userId: user.id, ...scope });
   expect(await user.listApiKeys(scope)).toMatchObject([{ id: personal.id, ...scope, value: { lastFour: personal.value.slice(-4) } }]);

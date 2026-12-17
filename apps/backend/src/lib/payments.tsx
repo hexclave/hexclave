@@ -46,7 +46,7 @@ export async function ensureClientCanAccessCustomer(options: {
     return;
   }
 
-  const prisma = await getPrismaClientForTenancy(options.tenancy);
+  const prisma = (await getPrismaClientForTenancy(options.tenancy)).$primary();
   await ensureTeamSso({ type: "client", tenancy: options.tenancy, user: currentUser, refreshTokenId: options.refreshTokenId }, options.customerId, prisma);
   await ensureUserTeamPermissionExists(prisma, {
     tenancy: options.tenancy,

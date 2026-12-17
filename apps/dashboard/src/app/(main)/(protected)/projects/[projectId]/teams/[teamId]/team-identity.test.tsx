@@ -97,6 +97,16 @@ describe("Team identity settings", () => {
     expect(request).toHaveBeenLastCalledWith(adminApp, path, expect.objectContaining({ method: "PUT", body: expect.stringContaining('"confirm_provider_change":true') }));
   });
 
+  it("shows a validation message without closing the policy editor", async () => {
+    openSettings({ provider_id: null });
+    await chooseProvider("Company (company)");
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    request.mockResolvedValueOnce(new Response("Choose only team permissions you can grant.", { status: 400 }));
+    await confirm("Save policy");
+    expect(await screen.findByText("Choose only team permissions you can grant.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
+  });
+
   it("keeps the confirmed policy unchanged when the provider is already assigned", async () => {
     openSettings({ provider_id: null });
     await chooseProvider("Company (company)");

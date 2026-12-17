@@ -1,5 +1,6 @@
 import { getPrismaClientForTenancy, retryTransaction } from '@/prisma-client';
 import { runAsynchronouslyAndWaitUntil } from '@/utils/background-tasks';
+import { captureWarning, HexclaveAssertionError } from '@hexclave/shared/dist/utils/errors';
 import { isUuid } from '@hexclave/shared/dist/utils/uuids';
 import { recordExternalDbSyncDeletion, recordExternalDbSyncTeamPermissionDeletionsForTeamMember, withExternalDbSyncUpdate } from './external-db-sync';
 import { grantTeamPermission, listPermissionDefinitionsFromConfig } from './permissions';
@@ -104,7 +105,10 @@ export async function completeTeamSso(tx: PrismaTransaction, options: {
     // Explicit team defaults replace (rather than augment) project defaults.
     // Never grant a deleted permission or a permission moved to project scope.
     const valid = new Set(listPermissionDefinitionsFromConfig({ config: tenancy.config, scope: 'team' }).map(p => p.id));
-    if (identity.defaultPermissionIds.some(id => !valid.has(id))) return;
+    if (identity.defaultPermissionIds.some(id => !valid.has(id))) {
+      captureWarning('team-sso-invalid-defaults', new HexclaveAssertionError('Team enrollment skipped: review the default team permissions.', { tenancyId, teamId }));
+      return;
+    }
     await tx.teamMember.create({ data: withExternalDbSyncUpdate({ ...key, projectUserId }) });
     const payload = { team_id: teamId, user_id: projectUserId };
     await enqueueWorkflowEvent(tx, { tenancy, type: 'team_membership.created', payload });

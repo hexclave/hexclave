@@ -16,6 +16,8 @@ it('authorizes the provider assignment separately from team administration and p
   const { teamId: other } = await Team.create();
   const path = `/api/v1/teams/${teamId}/identity`;
   const lookup = '/api/v1/teams/sso-provider?provider_id=work';
+  const noProvider = { ...policy, provider_id: null, require_sso: false, auto_join: false, default_permission_ids: [] };
+  expect((await niceBackendFetch(path, { accessType: 'client', method: 'PUT', body: noProvider })).status).toBe(200);
   expect((await niceBackendFetch(lookup, { accessType: 'client' })).body).toEqual({ provider: null });
   expect((await niceBackendFetch(path, { accessType: 'client', method: 'PUT', body: policy })).status).toBe(403);
   expect((await niceBackendFetch(path, { accessType: 'server', method: 'PUT', body: { ...policy, provider_id: 'google' } })).status).toBe(400);

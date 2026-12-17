@@ -101,6 +101,8 @@ async function handleScim(request: SmartRequest): Promise<Response> {
 }
 
 const scim = createSmartRouteHandler({
+  // SCIM has its own discovery schemas and media type, outside the SDK OpenAPI contract.
+  metadata: { summary: "SCIM 2.0 provisioning and discovery", hidden: true },
   rawBody: { onTooLarge: () => new ScimError(413, "Payload too large.").response() },
   request: yupObject({}),
   response: yupMixed<SmartResponse>().defined(),

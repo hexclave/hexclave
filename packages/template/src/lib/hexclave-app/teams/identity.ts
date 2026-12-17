@@ -43,6 +43,7 @@ export type TeamIdentityMethods = {
   rotateScimToken(): Promise<{ token: string }>,
   disableScim(): Promise<void>,
   getIdentityAccess(options?: AccessOptions): Promise<TeamIdentityAccess>,
+  /** Browser only. Starts an interactive redirect to the assigned provider. */
   signInWithSso(options?: { returnTo?: string }): Promise<void>,
 };
 

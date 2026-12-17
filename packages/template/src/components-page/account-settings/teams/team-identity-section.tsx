@@ -31,11 +31,14 @@ function TeamSignIn({ team }: { team: Team }) {
 
 export function TeamAccessGate({ team, children }: { team: Team, children: ReactNode }) {
   const { t } = useTranslation();
+  // TeamPage keys this gate by user and team. Cache refreshes rebuild SDK
+  // objects, but should not unmount forms and dialogs for the same membership.
+  const [loadAccess] = useState(() => team.getIdentityAccess);
   const [issued, setIssued] = useState<TokenDetails | null>(null);
   if (issued) {
     return <IssuedScimToken {...issued} onDone={() => setIssued(null)} />;
   }
-  return <IdentityResource load={team.getIdentityAccess} loading={t("Checking team access…")} error={t("Could not check your access to this team.")}>
+  return <IdentityResource load={loadAccess} loading={t("Checking team access…")} error={t("Could not check your access to this team.")}>
     {access => access.allowed ? <>
       <TeamIdentitySection team={team} access={access} onIssue={setIssued} />
       {children}
@@ -54,6 +57,7 @@ function TeamIdentitySection({ team, access, onIssue }: {
 }) {
   const { t } = useTranslation();
   const user = useUser({ or: "redirect" });
+  const [loadIdentity] = useState(() => team.getIdentity);
   const canUpdate = user.usePermission(team, "$update_team");
   const canRemove = user.usePermission(team, "$remove_members");
   if (!canUpdate || !canRemove) {
@@ -67,7 +71,7 @@ function TeamIdentitySection({ team, access, onIssue }: {
       <Typography variant="secondary" type="label">{t("Ask a project administrator to assign an OpenID Connect provider before setting up team SSO and SCIM.")}</Typography>
     </Section>;
   }
-  return <IdentityResource load={team.getIdentity} loading={t("Loading authentication settings…")} error={t("Could not load authentication settings.")}>
+  return <IdentityResource load={loadIdentity} loading={t("Loading authentication settings…")} error={t("Could not load authentication settings.")}>
     {identity => {
       const provider = identity.availableProviders.find(item => item.id === identity.providerId);
       if (identity.providerChanged || !provider || provider.id !== access.providerId) {

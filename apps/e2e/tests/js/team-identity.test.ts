@@ -51,6 +51,7 @@ it("manages assigned team SSO and checks the end-user session from both SDKs", a
 
   await employee.grantPermission(team, "$update_team");
   await expect(clientTeam.getIdentity()).rejects.toThrow();
+  await expect(clientTeam.rotateScimToken()).rejects.toThrow();
   await employee.grantPermission(team, "$remove_members");
   const settings = await clientTeam.getIdentity();
   expect(settings.availableProviders).toEqual([provider]);

@@ -131,6 +131,32 @@ export async function isManagedMemberActive(tx: PrismaTransaction, tenancy: Tena
 export async function visibleSelectedTeamId(tenancy: Tenancy, userId: string, sessionId: string | undefined, teamId: string | null) {
   if (!teamId) return null;
   const db = (await getPrismaClientForTenancy(tenancy)).$primary();
-  const access = (await policiesForSession(db, tenancy, userId, sessionId, [teamId])).get(teamId);
-  return access && !access.allowed ? null : teamId;
+  // A replica or cross-request cache can expose a team after offboarding. Keep
+  // the token and /users/me hot paths to one indexed primary read, including
+  // the membership itself in case the user snapshot came from a replica.
+  const refreshId = sessionId && isUuid(sessionId) ? sessionId : null;
+  const [row] = await db.$queryRaw<{
+    providerId: string | null, providerFingerprint: string | null, requireSso: boolean | null,
+    directoryAllowed: boolean, verified: boolean,
+  }[]>`
+    SELECT p."providerId", p."providerFingerprint", p."requireSso",
+      (p."scimTokenHash" IS NULL OR EXISTS (
+        SELECT 1 FROM "TeamDirectoryUser" d
+        WHERE d."tenancyId" = m."tenancyId" AND d."teamId" = m."teamId"
+          AND d."projectUserId" = m."projectUserId" AND d.active AND d.subject IS NOT NULL
+      )) AS "directoryAllowed",
+      EXISTS (
+        SELECT 1 FROM "TeamIdentityGrant" g JOIN "ProjectUserRefreshToken" r
+          ON r."tenancyId" = g."tenancyId" AND r.id = g."refreshTokenId" AND r."projectUserId" = g."projectUserId"
+        WHERE g."tenancyId" = m."tenancyId" AND g."teamId" = m."teamId" AND g."projectUserId" = m."projectUserId"
+          AND g."refreshTokenId" = ${refreshId}::uuid AND NOT r."isImpersonation"
+          AND (r."expiresAt" IS NULL OR r."expiresAt" > CURRENT_TIMESTAMP)
+      ) AS verified
+    FROM "TeamMember" m LEFT JOIN "TeamIdentity" p ON p."tenancyId" = m."tenancyId" AND p."teamId" = m."teamId"
+    WHERE m."tenancyId" = ${tenancy.id}::uuid AND m."teamId" = ${teamId}::uuid
+      AND m."projectUserId" = ${userId}::uuid AND m."isSelected" = 'TRUE'
+  `;
+  if (!row || !row.directoryAllowed || (row.requireSso && !row.verified)) return null;
+  if (row.providerId != null && getOidcFingerprint(tenancy, row.providerId) !== row.providerFingerprint) return null;
+  return teamId;
 }

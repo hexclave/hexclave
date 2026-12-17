@@ -18,7 +18,7 @@ A project administrator or server assigns the provider. Once assigned, members w
 
 ### Enroll at sign-in
 
-Turn on **Auto-join** to add anyone who successfully signs in through the assigned provider. Share the **Employee sign-in link** from team settings, or add `?sso_provider=work` to your prebuilt sign-in URL, replacing `work` with your provider ID. Employees confirm the sign-in before leaving your app. In a custom UI, look up the provider with `app.getTeamSsoProvider(providerId)` and call `app.signInWithOAuth(providerId)` on click. Existing members can use `team.signInWithSso()`.
+Turn on **Auto-join** to add anyone who successfully signs in through the assigned provider. Share the **Employee sign-in link** from team settings, or add `?sso_provider=work` to your prebuilt sign-in URL, replacing `work` with your provider ID. Employees confirm the sign-in before leaving your app. In a custom UI, look up the provider with `app.getTeamSsoProvider(providerId)` and call `app.signInWithOAuth(providerId)` on click. Existing members can use `team.signInWithSso()` in the browser.
 
 OIDC sign-in alone does not notify Hexclave when an employee leaves. Without SCIM, remove their team membership and revoke their access to the OIDC application to prevent re-enrollment.
 
@@ -30,7 +30,7 @@ OIDC sign-in alone does not notify Hexclave when an employee leaves. Without SCI
 2. Map `userName` to the email address returned by OIDC UserInfo with `email_verified` set to true. Send a stable `externalId` if available. Enable user provisioning and deactivation. This integration supports `Users`, not group synchronization.
 3. Have the employee sign in with the assigned provider. Provisioning stages a directory record. The first matching sign-in binds that record to the OIDC subject and project user, and creates the membership if needed. After binding, a renamed mailbox is fine; a new owner of the old address cannot take over the binding.
 
-Set `active` to `false` or delete the SCIM user to remove the bound membership, its SSO proofs and its personal keys. Reactivating the record lets the same person enroll on their next sign-in. It does not restore old keys. To keep someone out, remove their directory assignment instead of just deleting their team membership.
+Set `active` to `false` or delete the SCIM user to remove the bound membership, its SSO proofs and its personal keys. Reactivating the record lets the same person enroll on their next sign-in. It does not restore old keys. Remove active directory members through your identity provider. Direct removal of a bound, active member returns `409`.
 
 ## Enforce access in your app
 
@@ -51,7 +51,7 @@ if (!(await user.getPermission(team, "read_reports"))) {
 
 Replace `read_reports` with your permission. If you obtained the team from `hexclaveServerApp.getTeam(teamId)` directly, pass `{ tokenStore }` to `team.getIdentityAccess()`.
 
-For scripts, enable **User API keys** in your project. Members can choose **Create personal API key** in their team's account settings. Use [membership keys](../api-keys/overview#personal-keys-for-one-team) and `hexclaveServerApp.checkMemberApiKey({ apiKey, teamId })` on every request. Check the returned user's permissions for that team. A membership key is independent of the browser session. Do not accept account-wide or shared keys as a fallback.
+For scripts, enable **User API keys** in your project. Members can choose **Create personal API key** in their team's account settings. Use [membership keys](../api-keys/overview#personal-keys-for-one-team) and `hexclaveServerApp.checkMemberApiKey({ apiKey, teamId })` on every request. Check permissions for the returned `userId` in that team. A membership key is independent of the browser session. Do not accept account-wide or shared keys as a fallback.
 
 ## Keep your own API key store
 

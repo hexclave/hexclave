@@ -20,6 +20,7 @@ import { PredefinedMessageCard } from '../components/message-cards/predefined-me
 import { OAuthButtonGroup } from '../components/oauth-button-group';
 import { PasskeyButton } from '../components/passkey-button';
 import { useTranslation } from '../lib/translations';
+import { suspendIfSsr } from '../utils/react';
 import { TeamSsoSignIn } from './team-sso-sign-in';
 
 type Props = {
@@ -109,20 +110,29 @@ function AutomaticRedirect(props: {
   return <MessageCard title={t("Redirecting...")} fullPage={props.fullPage} />;
 }
 
+function subscribeToLocation(onChange: () => void) {
+  window.addEventListener('popstate', onChange);
+  const navigation = 'navigation' in window && window.navigation instanceof EventTarget ? window.navigation : null;
+  navigation?.addEventListener('currententrychange', onChange);
+  return () => {
+    window.removeEventListener('popstate', onChange);
+    navigation?.removeEventListener('currententrychange', onChange);
+  };
+}
+
 function Inner(props: Props) {
   const hexclaveApp = useStackApp();
   const user = useUser({ includeRestricted: true });
   const projectFromHook = hexclaveApp.useProject();
   const project = props.mockProject || projectFromHook;
   const { t } = useTranslation();
+  suspendIfSsr();
   const providerId = useSyncExternalStore(
-    () => () => {},
+    subscribeToLocation,
     () => new URLSearchParams(window.location.search).get("sso_provider"),
-    () => undefined,
   );
 
   if (props.type === 'sign-in' && !props.mockProject) {
-    if (providerId === undefined && user && props.automaticRedirect) return <Fallback {...props} />;
     if (providerId != null) return <TeamSsoSignIn key={providerId} providerId={providerId} fullPage={props.fullPage} />;
   }
 

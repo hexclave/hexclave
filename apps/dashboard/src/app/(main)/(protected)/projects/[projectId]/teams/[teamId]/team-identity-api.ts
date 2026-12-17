@@ -31,7 +31,11 @@ export function teamIdentityApi(adminApp: object, teamId: string) {
   async function request(url: string, options: RequestInit) {
     const response = await sendInternalAdminRequest(adminApp, url, options);
     if (!response.ok) {
-      throw new Error("Team identity request failed", { cause: response });
+      const detail = response.status >= 400 && response.status < 500 ? (await response.text()).trim() : "";
+      const fallback = response.status === 409
+        ? "The provider may already belong to another team, or its configuration changed. Refresh and check the provider before trying again."
+        : "Could not confirm this change. Refresh to check the current team settings before retrying.";
+      throw new Error(detail || fallback, { cause: response });
     }
     return response;
   }

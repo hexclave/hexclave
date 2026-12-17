@@ -44,7 +44,7 @@ export function apiKeyCreationOptionsToCrud(type: "user", userId: string, option
 export function apiKeyCreationOptionsToCrud(type: "team", teamId: string, options: ApiKeyCreationOptions<"team">): Promise<yup.InferType<typeof teamApiKeysCreateInputSchema>>;
 export function apiKeyCreationOptionsToCrud(type: ApiKeyType, userIdOrTeamId: string, options: ApiKeyCreationOptions): Promise<yup.InferType<typeof userApiKeysCreateInputSchema> | yup.InferType<typeof teamApiKeysCreateInputSchema>>;
 export async function apiKeyCreationOptionsToCrud(type: ApiKeyType, userIdOrTeamId: string, options: ApiKeyCreationOptions): Promise<yup.InferType<typeof userApiKeysCreateInputSchema> | yup.InferType<typeof teamApiKeysCreateInputSchema>> {
-  if ("memberTeamId" in options && (type !== "user" || options.memberTeamId == null)) {
+  if (options.memberTeamId !== undefined && (type !== "user" || !options.memberTeamId)) {
     throw new Error("memberTeamId must identify a team for a user API key.");
   }
   return {

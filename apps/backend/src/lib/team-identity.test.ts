@@ -108,6 +108,14 @@ it('requires an enabled assignment, the correct issuer, the subject owner and a 
   expect(tx.teamMember.create).toHaveBeenCalledOnce();
 });
 
+it('skips enrollment when a default permission no longer exists', async () => {
+  const { signIn, policy } = await fixture();
+  tx.teamIdentity.findUnique.mockResolvedValue({ ...policy, defaultPermissionIds: ['deleted'] });
+  await signIn();
+  expect(tx.teamMember.create).not.toHaveBeenCalled();
+  expect(tx.teamIdentityGrant.upsert).not.toHaveBeenCalled();
+});
+
 it('checks membership, directory and session independently for each team', async () => {
   const { session, db, policy } = await fixture();
   tx.teamIdentity.findMany.mockResolvedValue([policy, { ...policy, teamId: 'other', scimTokenHash: null }]);

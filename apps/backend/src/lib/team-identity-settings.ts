@@ -60,7 +60,7 @@ export async function teamIdentitySettings(auth: SmartRequestAuth, teamId: strin
     if (update) {
       const providerId = update.provider_id;
       const fingerprint = providerId == null ? null : getOidcFingerprint(tenancy, providerId);
-      const changed = current?.providerId !== providerId || current?.providerFingerprint !== fingerprint;
+      const changed = (current?.providerId ?? null) !== providerId || (current?.providerFingerprint ?? null) !== fingerprint;
       if (auth.type === 'client' && changed) {
         throw new StatusError(StatusError.Forbidden, 'A project administrator must assign the team’s identity provider.');
       }

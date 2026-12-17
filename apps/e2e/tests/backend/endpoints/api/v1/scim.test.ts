@@ -139,6 +139,11 @@ it("only deprovisions a bound account, retaining its binding across deactivation
     `, [userId, teamId, created.body.id]);
     expect(bound.rowCount).toBe(1);
   });
+  const manualRemoval = await niceBackendFetch(`/api/v1/team-memberships/${teamId}/${userId}`, {
+    method: "DELETE", accessType: "server",
+  });
+  expect(manualRemoval.status).toBe(409);
+  expect(await members()).toMatchObject([{ id: userId }]);
   for (const attempt of [1, 2]) {
     const disabled = await setActive(false);
     expect(disabled, `deactivation ${attempt}`).toMatchObject({ status: 200, body: { active: false } });
