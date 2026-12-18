@@ -1,9 +1,8 @@
 import * as yup from "yup";
 import { CrudTypeOf, createCrud } from "../../crud";
 import { userIdOrMeSchema, yupBoolean, yupNumber, yupObject, yupString } from "../../schema-fields";
-import { typedFromEntries } from "../../utils/objects";
 
-function createApiKeyCrud<T extends string, IdFieldName extends string, IdSchema extends yup.Schema<any>>(type: T, idFieldName: IdFieldName, idSchema: IdSchema) {
+function createApiKeyCrud<Type extends string, Owner extends yup.ObjectShape>(type: Type, owner: Owner) {
   const projectApiKeysReadSchema = yupObject({
     id: yupString().defined(),
     description: yupString().defined(),
@@ -15,7 +14,7 @@ function createApiKeyCrud<T extends string, IdFieldName extends string, IdSchema
       last_four: yupString().defined(),
     }).defined(),
     type: yupString().oneOf([type]).defined(),
-    ...typedFromEntries([[idFieldName, idSchema]]),
+    ...owner,
   });
 
   const projectApiKeysUpdateSchema = yupObject({
@@ -71,7 +70,7 @@ function createApiKeyCrud<T extends string, IdFieldName extends string, IdSchema
       return /^[a-zA-Z0-9_]+$/.test(value);
     }),
     */
-    ...typedFromEntries([[idFieldName, idSchema]]),
+    ...owner,
   });
   const projectApiKeysCreateOutputSchema = projectApiKeysReadSchema.omit(["value"]).concat(yupObject({
     value: yupString().defined(),
@@ -89,12 +88,15 @@ export const {
   crud: userApiKeysCrud,
   createInputSchema: userApiKeysCreateInputSchema,
   createOutputSchema: userApiKeysCreateOutputSchema,
-} = createApiKeyCrud("user", "user_id", userIdOrMeSchema.defined());
+} = createApiKeyCrud("user", {
+  user_id: userIdOrMeSchema.defined(),
+  member_team_id: yupString().uuid().optional().meta({ openapiField: { description: "Bind the personal key to this team membership. Removing the membership invalidates the key." } }),
+});
 export type UserApiKeysCrud = CrudTypeOf<typeof userApiKeysCrud>;
 
 export const {
   crud: teamApiKeysCrud,
   createInputSchema: teamApiKeysCreateInputSchema,
   createOutputSchema: teamApiKeysCreateOutputSchema,
-} = createApiKeyCrud("team", "team_id", yupString().defined());
+} = createApiKeyCrud("team", { team_id: yupString().defined() });
 export type TeamApiKeysCrud = CrudTypeOf<typeof teamApiKeysCrud>;

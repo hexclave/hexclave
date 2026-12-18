@@ -1,4 +1,5 @@
-import { teamMembershipsCrudHandlers } from "@/app/api/latest/team-memberships/crud";
+import { checkInvitationAcceptance } from "@/lib/team-identity-access";
+import { createTeamMembership } from "@/app/api/latest/team-memberships/crud";
 import { logUserRestrictedInBackground } from "@/lib/compliance-events";
 import { sendEmailFromDefaultTemplate } from "@/lib/emails";
 import { getItemQuantityForCustomer } from "@/lib/payments/customer-data";
@@ -71,7 +72,16 @@ export const teamInvitationCodeHandler = createVerificationCodeHandler({
 
     return codeObj;
   },
-  async handler(tenancy, {}, data, body, user) {
+  async validate(tenancy, _method, data, _body, user, handlerType) {
+    // Signed-out clients can check a link, but must authenticate before claiming it.
+    if (!user) {
+      if (handlerType === 'post') throw new KnownErrors.UserAuthenticationRequired();
+      return;
+    }
+    const prisma = await getPrismaClientForTenancy(tenancy);
+    await checkInvitationAcceptance(prisma.$primary(), tenancy.id, data.team_id, user.id);
+  },
+  async handlerWithClaim(tenancy, {}, data, user, claimInvitation) {
     if (!user) throw new KnownErrors.UserAuthenticationRequired;
     if (user.restricted_reason) {
       logUserRestrictedInBackground(tenancy, {
@@ -82,13 +92,8 @@ export const teamInvitationCodeHandler = createVerificationCodeHandler({
     }
     const prisma = await getPrismaClientForTenancy(tenancy);
 
+    let maxDashboardAdmins: number | undefined;
     if (tenancy.project.id === "internal" && arePlanLimitsEnforced()) {
-      const currentMemberCount = await prisma.teamMember.count({
-        where: {
-          tenancyId: tenancy.id,
-          teamId: data.team_id,
-        },
-      });
       const item = tenancy.config.payments.items["dashboard_admins"] as any;
       if (!item) {
         throw new KnownErrors.ItemNotFound("dashboard_admins");
@@ -97,7 +102,6 @@ export const teamInvitationCodeHandler = createVerificationCodeHandler({
       // hard-depend on it: if bulldozer is unreachable, report it and skip the
       // check this once (treat the cap as unlimited) rather than blocking the
       // invite. The cap is re-enforced on the next accept once bulldozer is back.
-      let maxDashboardAdmins: number;
       try {
         maxDashboardAdmins = await getItemQuantityForCustomer({
           prisma,
@@ -110,30 +114,9 @@ export const teamInvitationCodeHandler = createVerificationCodeHandler({
         captureError("team-invitations:accept:dashboard-admins-seat-check", error);
         maxDashboardAdmins = UNLIMITED_ITEM_CAPACITY;
       }
-      if (currentMemberCount + 1 > maxDashboardAdmins) {
-        throw new KnownErrors.ItemQuantityInsufficientAmount("dashboard_admins", data.team_id, -1);
-      }
     }
 
-
-    const oldMembership = await prisma.teamMember.findUnique({
-      where: {
-        tenancyId_projectUserId_teamId: {
-          tenancyId: tenancy.id,
-          projectUserId: user.id,
-          teamId: data.team_id,
-        },
-      },
-    });
-
-    if (!oldMembership) {
-      await teamMembershipsCrudHandlers.adminCreate({
-        tenancy,
-        team_id: data.team_id,
-        user_id: user.id,
-        data: {},
-      });
-    }
+    await createTeamMembership(tenancy, { team_id: data.team_id, user_id: user.id }, { claimInvitation, maxDashboardAdmins });
 
     return {
       statusCode: 200,

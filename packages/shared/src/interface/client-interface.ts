@@ -2238,11 +2238,11 @@ export class HexclaveClientInterface {
   }
 
   // API Keys CRUD operations
-  listProjectApiKeys(options: { user_id: string }, session: InternalSession | null, requestType: "client" | "server" | "admin"): Promise<UserApiKeysCrud['Client']['Read'][]>;
+  listProjectApiKeys(options: { user_id: string, member_team_id?: string }, session: InternalSession | null, requestType: "client" | "server" | "admin"): Promise<UserApiKeysCrud['Client']['Read'][]>;
   listProjectApiKeys(options: { team_id: string }, session: InternalSession | null, requestType: "client" | "server" | "admin"): Promise<TeamApiKeysCrud['Client']['Read'][]>;
-  listProjectApiKeys(options: { user_id: string } | { team_id: string }, session: InternalSession | null, requestType: "client" | "server" | "admin"): Promise<(UserApiKeysCrud['Client']['Read'] | TeamApiKeysCrud['Client']['Read'])[]>;
+  listProjectApiKeys(options: { user_id: string, member_team_id?: string } | { team_id: string }, session: InternalSession | null, requestType: "client" | "server" | "admin"): Promise<(UserApiKeysCrud['Client']['Read'] | TeamApiKeysCrud['Client']['Read'])[]>;
   async listProjectApiKeys(
-    options: { user_id: string } | { team_id: string },
+    options: { user_id: string, member_team_id?: string } | { team_id: string },
     session: InternalSession | null,
     requestType: "client" | "server" | "admin",
   ): Promise<(UserApiKeysCrud['Client']['Read'] | TeamApiKeysCrud['Client']['Read'])[]> {
@@ -2338,10 +2338,10 @@ export class HexclaveClientInterface {
     return await response.json();
   }
 
-  checkProjectApiKey(type: "user", apiKey: string, session: InternalSession | null, requestType: "client" | "server" | "admin"): Promise<UserApiKeysCrud['Client']['Read'] | null>;
+  checkProjectApiKey(type: "user", apiKey: string, session: InternalSession | null, requestType: "client" | "server" | "admin", memberTeamId?: string): Promise<UserApiKeysCrud['Client']['Read'] | null>;
   checkProjectApiKey(type: "team", apiKey: string, session: InternalSession | null, requestType: "client" | "server" | "admin"): Promise<TeamApiKeysCrud['Client']['Read'] | null>;
   checkProjectApiKey(type: "user" | "team", apiKey: string, session: InternalSession | null, requestType: "client" | "server" | "admin"): Promise<UserApiKeysCrud['Client']['Read'] | TeamApiKeysCrud['Client']['Read'] | null>;
-  async checkProjectApiKey(type: "user" | "team", apiKey: string, session: InternalSession | null, requestType: "client" | "server" | "admin"): Promise<UserApiKeysCrud['Client']['Read'] | TeamApiKeysCrud['Client']['Read'] | null> {
+  async checkProjectApiKey(type: "user" | "team", apiKey: string, session: InternalSession | null, requestType: "client" | "server" | "admin", memberTeamId?: string): Promise<UserApiKeysCrud['Client']['Read'] | TeamApiKeysCrud['Client']['Read'] | null> {
     const sendRequest = (requestType === "client" ? this.sendClientRequestAndCatchKnownError : (this as any).sendServerRequestAndCatchKnownError as never).bind(this);
     const result = await sendRequest(
       `/${type}-api-keys/check`,
@@ -2350,7 +2350,7 @@ export class HexclaveClientInterface {
         headers: {
           "content-type": "application/json",
         },
-        body: JSON.stringify({ api_key: apiKey }),
+        body: JSON.stringify({ api_key: apiKey, member_team_id: memberTeamId }),
       },
       session,
       [KnownErrors.ApiKeyNotValid]
@@ -2358,7 +2358,11 @@ export class HexclaveClientInterface {
     if (result.status === "error") {
       return null;
     }
-    return await result.data.json();
+    const key: UserApiKeysCrud['Client']['Read'] | TeamApiKeysCrud['Client']['Read'] = await result.data.json();
+    if (key.type !== type || (key.type === "user" && key.member_team_id !== memberTeamId)) {
+      return null;
+    }
+    return key;
   }
 
   async listNotificationCategories(

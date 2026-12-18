@@ -37,6 +37,7 @@ import { NotificationCategory } from "../../notification-categories";
 import { scopePasskeyRegistrationToHostname } from "../../passkey-rp-id";
 import { AdminProjectPermissionDefinition, AdminTeamPermission, AdminTeamPermissionDefinition } from "../../permissions";
 import { EditableTeamMemberProfile, ReceivedTeamInvitation, SentTeamInvitation, ServerListTeamsOptions, ServerListUsersOptions, ServerTeam, ServerTeamCreateOptions, ServerTeamUpdateOptions, ServerTeamUser, Team, TeamList, serverTeamCreateOptionsToCrud, serverTeamUpdateOptionsToCrud, teamListFromCrud } from "../../teams";
+import { createTeamIdentityMethods } from "../../teams/identity";
 import { ProjectCurrentServerUser, ServerOAuthProvider, ServerUser, ServerUserCreateOptions, ServerUserUpdateOptions, serverUserCreateOptionsToCrud, serverUserUpdateOptionsToCrud, withUserDestructureGuard } from "../../users";
 import { StackServerAppConstructorOptions } from "../interfaces/server-app";
 import { _HexclaveClientAppImplIncomplete } from "./client-app-impl";
@@ -224,12 +225,12 @@ export class _HexclaveServerAppImplIncomplete<HasTokenStore extends boolean, Pro
     return await this._interface.getEmailDeliveryInfo();
   });
 
-  private readonly _serverUserApiKeysCache = createCache<[string], UserApiKeysCrud['Server']['Read'][]>(
-    async ([userId]) => {
-      const result = await this._interface.listProjectApiKeys({
+  private readonly _serverUserApiKeysCache = createCache<[string, string | undefined], UserApiKeysCrud['Server']['Read'][]>(
+    async ([userId, memberTeamId]) => {
+      return await this._interface.listProjectApiKeys({
         user_id: userId,
+        member_team_id: memberTeamId,
       }, null, "server");
-      return result as UserApiKeysCrud['Server']['Read'][];
     }
   );
 
@@ -509,7 +510,7 @@ export class _HexclaveServerAppImplIncomplete<HasTokenStore extends boolean, Pro
         if (crud.type === "team") {
           await this._serverTeamApiKeysCache.refresh([crud.team_id]);
         } else {
-          await this._serverUserApiKeysCache.refresh([crud.user_id]);
+          await this._serverUserApiKeysCache.refresh([crud.user_id, crud.member_team_id]);
         }
       },
     };
@@ -549,7 +550,7 @@ export class _HexclaveServerAppImplIncomplete<HasTokenStore extends boolean, Pro
     };
   }
 
-  protected _serverUserFromCrud(crud: UsersCrud['Server']['Read']): ServerUser {
+  protected _serverUserFromCrud(crud: UsersCrud['Server']['Read'], session?: InternalSession): ServerUser {
     const app = this;
 
     /** @deprecated The string-based overloads are deprecated. Use `getConnectedAccount({ provider, providerAccountId })` for existence check. */
@@ -721,7 +722,7 @@ export class _HexclaveServerAppImplIncomplete<HasTokenStore extends boolean, Pro
         throw new HexclaveAssertionError("useOrLinkConnectedAccount is not available for server users. OAuth flows must be initiated on the client side.");
       },
       // END_PLATFORM
-      selectedTeam: crud.selected_team ? app._serverTeamFromCrud(crud.selected_team) : null,
+      selectedTeam: crud.selected_team ? app._serverTeamFromCrud(crud.selected_team, session) : null,
       // Unlike the app-level getTeam/useTeam (which fetch any team by id),
       // the user-scoped variants search the user's own team list on purpose:
       // they must return null for teams the user is not a member of, and some
@@ -739,12 +740,12 @@ export class _HexclaveServerAppImplIncomplete<HasTokenStore extends boolean, Pro
       // END_PLATFORM
       async listTeams(options?: ServerListTeamsOptions): Promise<TeamList<ServerTeam>> {
         const result = Result.orThrow(await app._serverTeamsCache.getOrWait([crud.id, options?.orderBy, options?.desc, options?.cursor, options?.limit, options?.query] as const, "write-only"));
-        return teamListFromCrud(result, (t) => app._serverTeamFromCrud(t));
+        return teamListFromCrud(result, (t) => app._serverTeamFromCrud(t, session));
       },
       // IF_PLATFORM react-like
       useTeams(options?: ServerListTeamsOptions): TeamList<ServerTeam> {
         const result = useAsyncCache(app._serverTeamsCache, [crud.id, options?.orderBy, options?.desc, options?.cursor, options?.limit, options?.query] as const, "user.useTeams()");
-        return useMemo(() => teamListFromCrud(result, (t) => app._serverTeamFromCrud(t)), [result]);
+        return useMemo(() => teamListFromCrud(result, (t) => app._serverTeamFromCrud(t, session)), [result, session]);
       },
       // END_PLATFORM
       createTeam: async (data: Omit<ServerTeamCreateOptions, "creatorUserId">) => {
@@ -754,7 +755,7 @@ export class _HexclaveServerAppImplIncomplete<HasTokenStore extends boolean, Pro
         }));
         await app._refreshServerTeams();
         await app._updateServerUser(crud.id, { selectedTeamId: team.id });
-        return app._serverTeamFromCrud(team);
+        return app._serverTeamFromCrud(team, session);
       },
       leaveTeam: async (team: Team) => {
         await app._interface.leaveServerTeam({ teamId: team.id, userId: crud.id });
@@ -886,13 +887,13 @@ export class _HexclaveServerAppImplIncomplete<HasTokenStore extends boolean, Pro
         return results.map((category) => app._serverNotificationCategoryFromCrud(crud.id, category));
       },
       // IF_PLATFORM react-like
-      useApiKeys() {
-        const result = useAsyncCache(app._serverUserApiKeysCache, [crud.id] as const, "user.useApiKeys()");
+      useApiKeys(options?: { memberTeamId: string }) {
+        const result = useAsyncCache(app._serverUserApiKeysCache, [crud.id, options?.memberTeamId] as const, "user.useApiKeys()");
         return result.map((apiKey) => app._serverApiKeyFromCrud(apiKey));
       },
       // END_PLATFORM
-      async listApiKeys() {
-        const result = Result.orThrow(await app._serverUserApiKeysCache.getOrWait([crud.id], "write-only"));
+      async listApiKeys(options?: { memberTeamId: string }) {
+        const result = Result.orThrow(await app._serverUserApiKeysCache.getOrWait([crud.id, options?.memberTeamId], "write-only"));
         return result.map((apiKey) => app._serverApiKeyFromCrud(apiKey));
       },
       async createApiKey(options: ApiKeyCreationOptions<"user">) {
@@ -901,7 +902,7 @@ export class _HexclaveServerAppImplIncomplete<HasTokenStore extends boolean, Pro
           null,
           "server",
         );
-        await app._serverUserApiKeysCache.refresh([crud.id]);
+        await app._serverUserApiKeysCache.refresh([crud.id, result.member_team_id]);
         return app._serverApiKeyFromCrud(result);
       },
       // IF_PLATFORM react-like
@@ -1022,7 +1023,7 @@ export class _HexclaveServerAppImplIncomplete<HasTokenStore extends boolean, Pro
 
   protected override _currentUserFromCrud(crud: UsersCrud['Server']['Read'], session: InternalSession): ProjectCurrentServerUser<ProjectId> {
     const currentUser = withUserDestructureGuard({
-      ...this._serverUserFromCrud(crud),
+      ...this._serverUserFromCrud(crud, session),
       ...this._createAuth(session),
       ...this._isInternalProject() ? this._createInternalUserExtra(session) : {},
     } satisfies ServerUser);
@@ -1030,7 +1031,7 @@ export class _HexclaveServerAppImplIncomplete<HasTokenStore extends boolean, Pro
     return currentUser as ProjectCurrentServerUser<ProjectId>;
   }
 
-  protected _serverTeamFromCrud(crud: TeamsCrud['Server']['Read']): ServerTeam {
+  protected _serverTeamFromCrud(crud: TeamsCrud['Server']['Read'], session?: InternalSession): ServerTeam {
     const app = this;
     return {
       id: crud.id,
@@ -1040,6 +1041,24 @@ export class _HexclaveServerAppImplIncomplete<HasTokenStore extends boolean, Pro
       clientMetadata: crud.client_metadata,
       clientReadOnlyMetadata: crud.client_read_only_metadata,
       serverMetadata: crud.server_metadata,
+      checkMemberAccess: options => app._interface.checkTeamMemberAccess(crud.id, options),
+      ...createTeamIdentityMethods(crud.id, async (path, init, access) => {
+        const credentials = app._interface.options;
+        let userSession = null;
+        if (access !== undefined) {
+          userSession = access.tokenStore === undefined ? session : await app._getSession(access.tokenStore);
+          if (!userSession) {
+            throw new Error("Team access requires a current user session. Pass { tokenStore } to getIdentityAccess().");
+          }
+        }
+        return await app._interface.sendClientRequest(path, {
+          ...init,
+          headers: {
+            ...init.headers,
+            ...("secretServerKey" in credentials ? { "x-hexclave-secret-server-key": credentials.secretServerKey } : {}),
+          },
+        }, userSession, "server");
+      }, app),
       async update(update: Partial<ServerTeamUpdateOptions>) {
         await app._interface.updateServerTeam(crud.id, serverTeamUpdateOptionsToCrud(update));
         await Promise.all([
@@ -1169,6 +1188,17 @@ export class _HexclaveServerAppImplIncomplete<HasTokenStore extends boolean, Pro
         }
       },
     };
+  }
+
+  async checkMemberApiKey(options: { apiKey: string, teamId: string }): Promise<{ userId: string, teamId: string } | null> {
+    if (!isUuid(options.teamId)) {
+      return null;
+    }
+    const key = await this._interface.checkProjectApiKey("user", options.apiKey, null, "server", options.teamId);
+    if (key == null || key.member_team_id !== options.teamId) {
+      return null;
+    }
+    return { userId: key.user_id, teamId: key.member_team_id };
   }
 
   protected async _getUserApiKey(options: { apiKey: string }): Promise<ApiKey<"user"> | null> {

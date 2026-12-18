@@ -429,6 +429,7 @@ model ExternalDbSyncMetadata {
 }
 
 model Team {
+  credentialEpoch String? @db.Uuid
   tenancyId String @db.Uuid
   teamId    String @default(uuid()) @db.Uuid
 
@@ -451,12 +452,76 @@ model Team {
 
   teamMembers   TeamMember[]
   projectApiKey ProjectApiKey[]
+  identity      TeamIdentity?
 
   @@id([tenancyId, teamId])
   @@unique([mirroredProjectId, mirroredBranchId, teamId])
   @@index([tenancyId, sequenceId], name: "Team_tenancyId_sequenceId_idx")
   @@index([shouldUpdateSequenceId, tenancyId], name: "Team_shouldUpdateSequenceId_idx")
   @@index([tenancyId, createdAt, teamId], name: "Team_tenancyId_createdAt_teamId_idx")
+}
+
+model TeamIdentity {
+  tenancyId String @db.Uuid
+  teamId    String @db.Uuid
+
+  providerId           String
+  providerFingerprint  String
+  requireSso           Boolean  @default(false)
+  autoJoin             Boolean  @default(false)
+  defaultPermissionIds String[] @default([])
+  scimTokenHash        String?  @unique
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  team           Team                @relation(fields: [tenancyId, teamId], references: [tenancyId, teamId], onDelete: Cascade)
+  directoryUsers TeamDirectoryUser[]
+  grants         TeamIdentityGrant[]
+
+  @@id([tenancyId, teamId])
+  @@unique([tenancyId, providerId])
+}
+
+model TeamDirectoryUser {
+  tenancyId String @db.Uuid
+  teamId    String @db.Uuid
+  id        String @default(uuid()) @db.Uuid
+
+  externalId    String?
+  userName      String
+  displayName   String?
+  active        Boolean @default(true)
+  projectUserId String? @db.Uuid
+  subject       String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  identity    TeamIdentity @relation(fields: [tenancyId, teamId], references: [tenancyId, teamId], onDelete: Cascade)
+  projectUser ProjectUser? @relation(fields: [tenancyId, projectUserId], references: [tenancyId, projectUserId], onDelete: Cascade)
+
+  @@id([tenancyId, teamId, id])
+  @@unique([tenancyId, teamId, userName])
+  @@unique([tenancyId, teamId, externalId])
+  @@unique([tenancyId, teamId, subject])
+  @@unique([tenancyId, teamId, projectUserId])
+  @@index([tenancyId, projectUserId])
+}
+
+model TeamIdentityGrant {
+  tenancyId      String @db.Uuid
+  teamId         String @db.Uuid
+  projectUserId  String @db.Uuid
+  refreshTokenId String @db.Uuid
+
+  identity     TeamIdentity            @relation(fields: [tenancyId, teamId], references: [tenancyId, teamId], onDelete: Cascade)
+  member       TeamMember              @relation(fields: [tenancyId, projectUserId, teamId], references: [tenancyId, projectUserId, teamId], onDelete: Cascade)
+  refreshToken ProjectUserRefreshToken @relation(fields: [tenancyId, refreshTokenId, projectUserId], references: [tenancyId, id, projectUserId], onDelete: Cascade)
+
+  @@id([tenancyId, teamId, refreshTokenId])
+  @@index([tenancyId, projectUserId, teamId])
+  @@index([tenancyId, refreshTokenId])
 }
 
 // This is used for fields that are boolean but only the true value is part of a unique constraint.
@@ -467,6 +532,7 @@ enum BooleanTrue {
 }
 
 model TeamMember {
+  membershipId  String @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   tenancyId     String @db.Uuid
   projectUserId String @db.Uuid
   teamId        String @db.Uuid
@@ -485,9 +551,12 @@ model TeamMember {
   team                        Team                         @relation(fields: [tenancyId, teamId], references: [tenancyId, teamId], onDelete: Cascade)
   isSelected                  BooleanTrue?
   teamMemberDirectPermissions TeamMemberDirectPermission[]
+  apiKeys                     ProjectApiKey[]
+  identityGrants              TeamIdentityGrant[]
 
   @@id([tenancyId, projectUserId, teamId])
   @@unique([tenancyId, projectUserId, isSelected])
+  @@index([tenancyId, teamId])
   @@index([tenancyId, projectUserId, isSelected], map: "TeamMember_projectUserId_isSelected_idx")
   @@index([tenancyId, sequenceId], name: "TeamMember_tenancyId_sequenceId_idx")
   @@index([shouldUpdateSequenceId, tenancyId], name: "TeamMember_shouldUpdateSequenceId_idx")
@@ -528,6 +597,7 @@ model TeamMemberDirectPermission {
   shouldUpdateSequenceId Boolean  @default(true)
 
   @@unique([tenancyId, projectUserId, teamId, permissionId])
+  @@index([tenancyId, teamId])
   @@index([shouldUpdateSequenceId, tenancyId], name: "TeamMemberDirectPermission_shouldUpdateSequenceId_idx")
   @@index([tenancyId, sequenceId], name: "TeamMemberDirectPermission_tenancyId_sequenceId_idx")
 }
@@ -576,6 +646,7 @@ model ProjectUser {
 
   projectUserOAuthAccounts ProjectUserOAuthAccount[]
   teamMembers              TeamMember[]
+  teamDirectoryUsers       TeamDirectoryUser[]
   contactChannels          ContactChannel[]
   authMethods              AuthMethod[]
 
@@ -910,6 +981,8 @@ model OAuthToken {
   refreshToken String
   scopes       String[]
   isValid      Boolean  @default(true)
+
+  @@index([tenancyId, oauthAccountId])
 }
 
 model OAuthAccessToken {
@@ -927,6 +1000,8 @@ model OAuthAccessToken {
   scopes      String[]
   expiresAt   DateTime?
   isValid     Boolean  @default(true)
+
+  @@index([tenancyId, oauthAccountId])
 }
 
 model OAuthOuterInfo {
@@ -954,10 +1029,13 @@ model ProjectUserRefreshToken {
   expiresAt       DateTime?
   isImpersonation Boolean   @default(false)
 
+  teamIdentityGrants TeamIdentityGrant[]
+
   sequenceId             BigInt?  @unique
   shouldUpdateSequenceId Boolean  @default(true)
 
   @@id([tenancyId, id])
+  @@unique([tenancyId, id, projectUserId])
   @@index([tenancyId, sequenceId], name: "ProjectUserRefreshToken_tenancyId_sequenceId_idx")
   @@index([shouldUpdateSequenceId, tenancyId], name: "ProjectUserRefreshToken_shouldUpdateSequenceId_idx")
   @@index([tenancyId, projectUserId], name: "ProjectUserRefreshToken_tenancyId_projectUserId_idx")
@@ -986,6 +1064,7 @@ model ProjectUserAuthorizationCode {
   /// `projectUserId`) that must only be applied once this code is exchanged with a valid PKCE verifier.
   /// See `PendingOAuthAction` in the backend for the shape. NULL means there is nothing to apply.
   pendingOAuthAction       Json?
+  teamSso                  Json?
 
   @@id([tenancyId, authorizationCode])
 }
@@ -1064,14 +1143,18 @@ model ProjectApiKey {
   description       String
   isPublic          Boolean
 
-  // exactly one of [teamId] or [projectUserId] must be set
+  // Exactly one owner: teamId or projectUserId. Only membership-bound personal
+  // keys set memberTeamId; they require projectUserId and a null teamId.
   teamId        String? @db.Uuid
   projectUserId String? @db.Uuid
+  memberTeamId  String? @db.Uuid
 
   projectUser ProjectUser? @relation(fields: [tenancyId, projectUserId], references: [tenancyId, projectUserId], onDelete: Cascade)
   team        Team?        @relation(fields: [tenancyId, teamId], references: [tenancyId, teamId], onDelete: Cascade)
+  member      TeamMember?  @relation(fields: [tenancyId, projectUserId, memberTeamId], references: [tenancyId, projectUserId, teamId], onDelete: Cascade)
 
   @@id([tenancyId, id])
+  @@index([tenancyId, memberTeamId, projectUserId])
 }
 
 enum EmailTemplateType {
@@ -2733,7 +2816,9 @@ model WorkflowEvent {
   // migration (not expressible in Prisma schema):
   //   "WorkflowEvent_pending_idx"       ("tenancyId", "type", "scheduledAt") WHERE "processedAt" IS NULL
   //   "WorkflowEvent_pending_claim_idx" ("claimedUntil", "tenancyId")        WHERE "processedAt" IS NULL AND "claimedUntil" IS NOT NULL
-  // Retention pruning + per-tenancy event views.
+  // Retention pruning (cross-tenancy, processed rows only) uses another custom partial index:
+  //   "WorkflowEvent_processed_createdAt_idx" ("createdAt") WHERE "processedAt" IS NOT NULL
+  // Per-tenancy event views.
   @@index([tenancyId, createdAt], map: "WorkflowEvent_tenancy_created_idx")
 }
 

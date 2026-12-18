@@ -228,6 +228,11 @@ export type SmartRouteHandlerOverload<
   handler: (req: MergeSmartRequest<Req>, fullReq: SmartRequest) => Promise<Res>,
 };
 
+type SingleRouteOptions = {
+  // Protocol endpoints may need to authenticate before parsing their own media type.
+  rawBody?: { onTooLarge: () => Response },
+};
+
 export type SmartRouteHandlerOverloadGenerator<
   OverloadParam,
   Req extends DeepPartialSmartRequestWithSentinel,
@@ -258,7 +263,7 @@ export function createSmartRouteHandler<
   Req extends DeepPartialSmartRequestWithSentinel,
   Res extends SmartResponse,
 >(
-  handler: SmartRouteHandlerOverload<Req, Res>,
+  handler: SmartRouteHandlerOverload<Req, Res> & SingleRouteOptions,
 ): SmartRouteHandler<void, Req, Res, [typeof handler]>
 export function createSmartRouteHandler<
   OverloadParam,
@@ -272,7 +277,7 @@ export function createSmartRouteHandler<
   Req extends DeepPartialSmartRequestWithSentinel,
   Res extends SmartResponse,
 >(
-  ...args: [readonly unknown[], SmartRouteHandlerOverloadGenerator<unknown, Req, Res>] | [SmartRouteHandlerOverload<Req, Res>]
+  ...args: [readonly unknown[], SmartRouteHandlerOverloadGenerator<unknown, Req, Res>] | [SmartRouteHandlerOverload<Req, Res> & SingleRouteOptions]
 ): SmartRouteHandler<unknown, Req, Res> {
   const overloadParams = args.length > 1 ? args[0] as unknown[] : [undefined];
   const overloadGenerator = args.length > 1 ? args[1]! : () => (args[0] as SmartRouteHandlerOverload<Req, Res>);
@@ -284,6 +289,8 @@ export function createSmartRouteHandler<
   if (overloads.size !== overloadParams.length) {
     throw new HexclaveAssertionError("Duplicate overload parameters");
   }
+
+  const rawBody = args.length === 1 ? args[0].rawBody : undefined;
 
   const invoke = async (nextRequest: Request | null, requestId: string, smartRequest: SmartRequest) => {
     const reqsParsed: [[Req, SmartRequest], SmartRouteHandlerOverload<Req, Res>][] = [];
@@ -329,8 +336,17 @@ export function createSmartRouteHandler<
   };
 
   return Object.assign(handleApiRequest(async (req, options, requestId) => {
-    const bodyBuffer = await req.arrayBuffer();
-    const smartRequest = await createSmartRequest(req, bodyBuffer, options);
+    let bodyBuffer: ArrayBuffer;
+    try {
+      bodyBuffer = await req.arrayBuffer();
+    } catch (error) {
+      if (rawBody && isRequestBodyTooLargeError(error)) {
+        const body = rawBody.onTooLarge();
+        return await createResponse(req, requestId, { statusCode: body.status, bodyType: "response", body });
+      }
+      throw error;
+    }
+    const smartRequest = await createSmartRequest(req, bodyBuffer, options, rawBody ? "raw" : "parsed");
 
     const smartRes = await invoke(req, requestId, smartRequest);
 

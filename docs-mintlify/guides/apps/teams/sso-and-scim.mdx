@@ -1,0 +1,94 @@
+---
+title: "Team SSO and SCIM"
+description: "Let employees sign in through their organization, get personal API keys, and lose team access when they leave."
+---
+
+Use **OpenID Connect (OIDC)** for sign-in and **SCIM 2.0** for automatic offboarding. An employee can sign in with their work account and create a personal key for the team. When IT deactivates their directory account, that key stops working. Their other teams are unaffected.
+
+**Self-hosted upgrades:** Apply the database migrations and upgrade every API instance before enabling team SSO or issuing membership keys. Older API instances do not enforce team policies or distinguish membership keys from account-wide keys.
+
+## Connect a team
+
+1. Create an OIDC application in the organization's identity provider. Restrict the application to employees who should have access. Use a dedicated provider for each team. Do not rely on an email domain to establish membership.
+2. In the Hexclave dashboard, choose **Auth Methods → Add Custom OIDC**. Enter the issuer URL and client credentials and register the callback URL with the provider. Enable sign-in. The provider must support the authorization code flow and return a matching subject from its ID token and UserInfo endpoint. For SCIM, request `openid email profile` and verify that UserInfo includes a verified email.
+3. Under **Teams**, select the team and open **SSO & SCIM**. Select the provider, choose the minimum permissions for new members, and save. These permissions replace project defaults for new SSO members. Existing members retain their permissions.
+4. Choose an enrollment method below. Test the employee link in a fresh browser session, then enable **Require SSO** to restrict this team's access to sessions established through the assigned provider. Linking an account or signing in another way doesn't verify that session.
+
+If the assigned provider is disabled or its issuer or client ID changes, Hexclave blocks team access and membership keys even when SSO is optional and SCIM is off. A project administrator must restore the trusted configuration, approve the new provider, or disconnect it. Deploy the backend before upgrading the prebuilt team settings: if the access check is unavailable, the page offers a retry and keeps team data hidden.
+
+A project administrator or server assigns the provider. Once assigned, members with both `$update_team` and `$remove_members` can manage enrollment, SSO and provisioning from **Account settings → Teams → Authentication & provisioning**. They can only select permissions they hold. A team manager must verify their own session before requiring SSO. Project administrators can recover access from the dashboard.
+
+When configuring a team through the API, read `GET /teams/{team_id}/identity` first. For the first assignment, select an `id` from `available_providers`. To keep the existing provider, use `provider_id`. Pass the returned `version` as `expected_version` in the identity PUT body or as a query parameter for SCIM token creation, rotation and disconnection. After a `409`, reload and review the changes before resubmitting. A blind retry could undo another administrator’s SSO requirement or disconnect a replacement directory.
+
+### Enroll at sign-in
+
+Turn on **Auto-join** to add anyone who successfully signs in through the assigned provider. Share the **Employee sign-in link** from team settings, or add `?sso_provider=work` to your prebuilt sign-in URL, replacing `work` with your provider ID. Employees confirm the sign-in before leaving your app. In a custom UI, look up the provider with `app.getTeamSsoProvider(providerId)` and call `app.signInWithOAuth(providerId)` on click. Existing members can use `team.signInWithSso()` in the browser.
+
+When SSO is required, email invitations cannot enroll new members, including invitations sent before the requirement was enabled. Use auto-join, SCIM, or administrator provisioning instead.
+
+OIDC sign-in alone does not notify Hexclave when an employee leaves. Without SCIM, remove their team membership and revoke their access to the OIDC application to prevent re-enrollment.
+
+### Manage enrollment and removal through SCIM
+
+**Enable SCIM** turns off auto-join, clears existing team SSO proofs and revokes existing membership keys. Provision managers as well as employees. While SCIM is enabled, direct additions and invitations cannot grant membership.
+
+1. Copy the SCIM base URL and the one-time bearer token into the provisioning settings of the identity provider. Treat this token as a secret. Rotating it invalidates the previous token immediately and preserves the directory.
+2. Map `userName` to the email address returned by OIDC UserInfo with `email_verified` set to true. Send a stable `externalId` if available. Enable user provisioning and deactivation. This integration supports `Users`, not group synchronization.
+3. Have the employee sign in with the assigned provider. Provisioning stages a directory record. The first matching sign-in binds that record to the OIDC subject and project user, and creates the membership if needed. After binding, a renamed mailbox is fine; a new owner of the old address cannot take over the binding.
+
+Set `active` to `false` or delete the SCIM user to remove the bound membership, its SSO proofs and its personal keys. Reactivating the record lets the same person enroll on their next sign-in. It does not restore old keys. Remove active directory members through your identity provider. Direct removal of a bound, active member returns `409`.
+
+## Enforce access in your app
+
+Client team actions enforce the policy. A locked team can still appear in the team list so the member can start SSO. **Server and admin credentials are privileged.** For your own routes, check the current session and then check the permission required by the action. Membership, a selected team ID, and a previously issued JWT alone do not establish current access.
+
+```typescript
+// tokenStore belongs to the incoming request. Derive the team from the resource.
+const user = await hexclaveServerApp.getUser({ tokenStore });
+if (!user) return new Response("Unauthorized", { status: 401 });
+const team = await user.getTeam(resource.teamId);
+if (!team || !(await team.getIdentityAccess()).allowed) {
+  return new Response("Forbidden", { status: 403 });
+}
+if (!(await user.getPermission(team, "read_reports"))) {
+  return new Response("Forbidden", { status: 403 });
+}
+```
+
+Replace `read_reports` with your permission. If you obtained the team from `hexclaveServerApp.getTeam(teamId)` directly, pass `{ tokenStore }` to `team.getIdentityAccess()`.
+
+For scripts, enable **User API keys** in your project. Members can choose **Create personal API key** in their team's account settings. Use [membership keys](../api-keys/overview#personal-keys-for-one-team) and `hexclaveServerApp.checkMemberApiKey({ apiKey, teamId })` on every request. Check permissions for the returned `userId` in that team. A membership key is independent of the browser session. Do not accept account-wide or shared keys as a fallback.
+
+## Keep your own API key store
+
+Hexclave cannot revoke a secret stored in your application. Keep the raw key in your authentication flow and send only the membership identifiers to Hexclave. Deprovisioning removes access to a **team**; the employee's project account and other memberships may remain active.
+
+At issuance, use the authenticated user and the target team. Call `await team.checkMemberAccess({ userId: user.id })` on the server and require `allowed`. Check the issuing session with `team.getIdentityAccess({ tokenStore })` and enforce permission to issue the key. Store the returned `membershipVersion` alongside the key's user ID, team ID, scopes and expiration. Require reissuance for unversioned keys; never attach a new membership to an old key.
+
+On every request, authenticate the key locally and reject expired or revoked keys. Derive the team from the resource and compare it to the key's stored team. For example, with a server team and a verified key record:
+
+```typescript
+if (key.teamId !== team.id || !key.membershipVersion) {
+  return new Response("Forbidden", { status: 403 });
+}
+const access = await team.checkMemberAccess({
+  userId: key.userId,
+  membershipVersion: key.membershipVersion,
+});
+if (!access.allowed) return new Response("Forbidden", { status: 403 });
+// Also enforce the key's scopes and the user's current permissions for this team.
+```
+
+Deny access on errors or timeouts. This check does not authenticate an interactive session. Removing and re-adding the same user changes the version, so an old key fails even if a webhook is delayed.
+
+Verify the signature and timestamp of `team_membership.deleted` webhooks and process each event idempotently. For the event's `data.team_id` and `data.user_id`, call `checkMemberAccess` with each key’s stored `membershipVersion`. Permanently revoke that key only if `revoked` is `true` (membership removed, replaced, or credentials reset). If `allowed` and `revoked` are both `false`, deny access but keep the key and retry later: the account or provider may be temporarily unavailable. Retry transient failures. A delayed event must not revoke keys issued for a new membership. Keep the live check even when webhooks are enabled.
+
+Webhook delivery is best effort. A removal can commit before the notification is sent, and repeating the SCIM request may not produce another event. Periodically reconcile stored keys with `checkMemberAccess`, including unused keys, and permanently revoke those marked `revoked`. This catches missed notifications without relying on the next API request.
+
+## Verify and maintain the connection
+
+Test with a non-admin account. Confirm a password-only session cannot access the protected team, an SSO session can, and the membership key fails against another team. Then deactivate the employee in your directory and confirm that both their session and key lose access to this team.
+
+- Enabling **Require SSO** revokes existing membership keys. Members can issue replacements after signing in through the provider.
+- Disconnecting SCIM erases directory bindings and keeps existing memberships. Review the member list first: unprovisioned members may regain access. Auto-join stays off.
+- Changing the issuer or client ID blocks access until a project administrator reviews the new configuration. Reapproving or replacing the provider clears the old directory, token, SSO proofs and membership keys. Configure provisioning again if needed.

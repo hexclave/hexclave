@@ -261,9 +261,10 @@ describe.skipIf(!replicaConfigured)("read replica fallback to primary", () => {
   it("retries on the primary when the replica terminates the connection mid-query", async () => {
     const client = createFallbackClient(createPool(replicaConnectionString));
     const marker = `replica-fallback-test-${crypto.randomUUID()}`;
-    const queryPromise = client.$queryRawUnsafe<[{ in_recovery: boolean }]>(
-      `SELECT pg_is_in_recovery() AS in_recovery, pg_sleep(1) /* ${marker} */`,
-    );
+    // Prisma queries are lazy. Start this one before looking for its backend PID.
+    const queryPromise = Promise.resolve(client.$queryRawUnsafe<[{ in_recovery: boolean }]>(
+      `SELECT pg_is_in_recovery() AS in_recovery FROM pg_sleep(1) /* ${marker} */`,
+    ));
 
     // Same as what happens to open connections when an Aurora reader is restarted
     const adminPool = createPool(replicaConnectionString);
@@ -271,7 +272,7 @@ describe.skipIf(!replicaConfigured)("read replica fallback to primary", () => {
     for (let attempt = 0; attempt < 50 && terminatedCount === 0; attempt++) {
       await wait(20);
       const { rows } = await adminPool.query(
-        "SELECT pg_terminate_backend(pid) AS terminated FROM pg_stat_activity WHERE query LIKE $1 AND pid <> pg_backend_pid()",
+        "SELECT pg_terminate_backend(pid) AS terminated FROM pg_stat_activity WHERE state = 'active' AND query LIKE $1 AND pid <> pg_backend_pid()",
         [`%${marker}%`],
       );
       terminatedCount = rows.filter((row) => row.terminated === true).length;

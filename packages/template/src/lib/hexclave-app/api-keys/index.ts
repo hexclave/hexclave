@@ -19,7 +19,7 @@ export type ApiKey<Type extends ApiKeyType = ApiKeyType, IsFirstView extends boo
       whyInvalid: () => "manually-revoked" | "expired" | null,
     }
   & (
-    | ("user" extends Type ? { type: "user", userId: string } : never)
+    | ("user" extends Type ? { type: "user", userId: string, memberTeamId?: string } : never)
     | ("team" extends Type ? { type: "team", teamId: string } : never)
   );
 
@@ -33,6 +33,7 @@ export type ApiKeyCreationOptions<Type extends ApiKeyType = ApiKeyType> =
   & {
     description: string,
     expiresAt: Date | null,
+    memberTeamId?: Type extends "user" ? string : never,
     /**
      * Whether the API key should be considered public. A public API key will not be detected by the secret scanner, which
      * automatically revokes API keys when it detects that they may have been exposed to the public.
@@ -43,11 +44,14 @@ export function apiKeyCreationOptionsToCrud(type: "user", userId: string, option
 export function apiKeyCreationOptionsToCrud(type: "team", teamId: string, options: ApiKeyCreationOptions<"team">): Promise<yup.InferType<typeof teamApiKeysCreateInputSchema>>;
 export function apiKeyCreationOptionsToCrud(type: ApiKeyType, userIdOrTeamId: string, options: ApiKeyCreationOptions): Promise<yup.InferType<typeof userApiKeysCreateInputSchema> | yup.InferType<typeof teamApiKeysCreateInputSchema>>;
 export async function apiKeyCreationOptionsToCrud(type: ApiKeyType, userIdOrTeamId: string, options: ApiKeyCreationOptions): Promise<yup.InferType<typeof userApiKeysCreateInputSchema> | yup.InferType<typeof teamApiKeysCreateInputSchema>> {
+  if (options.memberTeamId !== undefined && (type !== "user" || !options.memberTeamId)) {
+    throw new Error("memberTeamId must identify a team for a user API key.");
+  }
   return {
     description: options.description,
     expires_at_millis: options.expiresAt == null ? options.expiresAt : options.expiresAt.getTime(),
     is_public: options.isPublic,
-    ...(type === "user" ? { user_id: userIdOrTeamId } : { team_id: userIdOrTeamId }),
+    ...(type === "user" ? { user_id: userIdOrTeamId, member_team_id: options.memberTeamId } : { team_id: userIdOrTeamId }),
   };
 }
 

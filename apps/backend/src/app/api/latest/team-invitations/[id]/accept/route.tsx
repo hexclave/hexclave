@@ -1,9 +1,8 @@
-import { teamMembershipsCrudHandlers } from "@/app/api/latest/team-memberships/crud";
+import { createTeamMembership } from "@/app/api/latest/team-memberships/crud";
 import { logUserRestrictedInBackground } from "@/lib/compliance-events";
 import { getItemQuantityForCustomer } from "@/lib/payments/customer-data";
 import { arePlanLimitsEnforced, UNLIMITED_ITEM_CAPACITY } from "@/lib/plan-entitlements";
-import { getPrismaClientForTenancy, retryTransaction } from "@/prisma-client";
-import { globalPrismaClient } from "@/prisma-client";
+import { getPrismaClientForTenancy, globalPrismaClient } from "@/prisma-client";
 import { VerificationCodeType } from "@/generated/prisma/client";
 import { createSmartRouteHandler } from "@/route-handlers/smart-route-handler";
 import { KnownErrors } from "@hexclave/shared";
@@ -91,24 +90,6 @@ export const POST = createSmartRouteHandler({
       throw new KnownErrors.VerificationCodeNotFound();
     }
 
-    // Atomically mark the invitation as used before creating the membership.
-    // This uses globalPrismaClient (not a tenancy transaction), so it must happen
-    // outside retryTransaction to avoid being re-executed on retry after already committing.
-    const updated = await globalPrismaClient.verificationCode.updateMany({
-      where: {
-        projectId: auth.tenancy.project.id,
-        branchId: auth.tenancy.branchId,
-        id: params.id,
-        usedAt: null,
-      },
-      data: {
-        usedAt: new Date(),
-      },
-    });
-
-    if (updated.count === 0) {
-      throw new KnownErrors.VerificationCodeNotFound();
-    }
 
     // Read the seat cap from bulldozer-js BEFORE starting the Prisma
     // transaction. getItemQuantityForCustomer reads via HTTP from the
@@ -131,37 +112,22 @@ export const POST = createSmartRouteHandler({
       }
     }
 
-    await retryTransaction(prisma, async (tx) => {
-      if (maxDashboardAdmins !== undefined) {
-        const currentMemberCount = await tx.teamMember.count({
+    await createTeamMembership(auth.tenancy, { team_id: invitationData.team_id, user_id: userId }, {
+      maxDashboardAdmins,
+      async claimInvitation(tx) {
+        const updated = await tx.verificationCode.updateMany({
           where: {
-            tenancyId: auth.tenancy.id,
-            teamId: invitationData.team_id,
+            projectId: auth.tenancy.project.id,
+            branchId: auth.tenancy.branchId,
+            id: params.id,
+            type: VerificationCodeType.TEAM_INVITATION,
+            usedAt: null,
+            expiresAt: { gt: new Date() },
           },
+          data: { usedAt: new Date() },
         });
-        if (currentMemberCount + 1 > maxDashboardAdmins) {
-          throw new KnownErrors.ItemQuantityInsufficientAmount("dashboard_admins", invitationData.team_id, -1);
-        }
-      }
-
-      const oldMembership = await tx.teamMember.findUnique({
-        where: {
-          tenancyId_projectUserId_teamId: {
-            tenancyId: auth.tenancy.id,
-            projectUserId: userId,
-            teamId: invitationData.team_id,
-          },
-        },
-      });
-
-      if (!oldMembership) {
-        await teamMembershipsCrudHandlers.adminCreate({
-          tenancy: auth.tenancy,
-          team_id: invitationData.team_id,
-          user_id: userId,
-          data: {},
-        });
-      }
+        if (updated.count === 0) throw new KnownErrors.VerificationCodeNotFound();
+      },
     });
 
     return {

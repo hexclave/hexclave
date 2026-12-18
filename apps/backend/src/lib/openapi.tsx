@@ -4,7 +4,6 @@ import { WebhookEvent } from '@hexclave/shared/dist/interface/webhooks';
 import { yupNumber, yupObject, yupString } from '@hexclave/shared/dist/schema-fields';
 import { HexclaveAssertionError, throwErr } from '@hexclave/shared/dist/utils/errors';
 import { HttpMethod } from '@hexclave/shared/dist/utils/http';
-import { typedEntries, typedFromEntries } from '@hexclave/shared/dist/utils/objects';
 import { deindent, stringCompare } from '@hexclave/shared/dist/utils/strings';
 import * as yup from 'yup';
 
@@ -231,8 +230,8 @@ function getFieldSchema(field: yup.SchemaFieldDescription, crudOperation?: Capit
   switch (field.type) {
     case 'string': {
       const oneOf = (field as any).oneOf as unknown[] | undefined;
-      // `enum` is an additional constraint, so it must permit null whenever the type does.
-      const enumValues = oneOf && isFieldNullable(field) && !oneOf.includes(null) ? [...oneOf, null] : oneOf;
+      // Yup describes unrestricted strings with an empty oneOf. Only extend a real enum.
+      const enumValues = oneOf && oneOf.length > 0 && isFieldNullable(field) && !oneOf.includes(null) ? [...oneOf, null] : oneOf;
       return {
         type: getOpenApiType(field, 'string'),
         ...enumValues && enumValues.length > 0 ? { enum: enumValues } : {},
@@ -251,15 +250,14 @@ function getFieldSchema(field: yup.SchemaFieldDescription, crudOperation?: Capit
       return { type: getOpenApiType(field, 'object'), ...openapiFieldExtra };
     }
     case 'object': {
-      return {
-        type: getOpenApiType(field, 'object'),
-        properties: typedFromEntries(typedEntries((field as any).fields)
-          .map(([key, field]) => [key, getFieldSchema(field, crudOperation)])),
-        required: typedEntries((field as any).fields)
-          .filter(([_, field]) => !(field as any).optional && !isFieldNullable(field as any) && getFieldSchema(field as any, crudOperation))
-          .map(([key]) => key),
-        ...openapiFieldExtra
-      };
+      if (!isSchemaObjectDescription(field)) throw new HexclaveAssertionError('Expected an object schema', { field });
+      const requiredKeys: string[] = [];
+      const properties = Object.fromEntries(Object.entries(field.fields).map(([key, child]) => {
+        const schema = getFieldSchema(child, crudOperation);
+        if (schema && isRequiredField(child)) requiredKeys.push(key);
+        return [key, schema];
+      }));
+      return { type: getOpenApiType(field, 'object'), properties, required: requiredKeys, ...openapiFieldExtra };
     }
     case 'array': {
       return { type: getOpenApiType(field, 'array'), items: getFieldSchema((field as any).innerType, crudOperation), ...openapiFieldExtra };
@@ -348,11 +346,18 @@ function toSchema(description: yup.SchemaFieldDescription, crudOperation?: Capit
   }
 }
 
+// Legacy specs treat nullable fields as omittable. Allow explicit null to be
+// required without changing unrelated request contracts.
+function isRequiredField(field: yup.SchemaFieldDescription) {
+  assertResolvedSchemaDescription(field);
+  return !field.optional && (!field.nullable || field.meta?.openapiField?.requiredWhenNullable);
+}
+
 function toRequired(description: yup.SchemaFieldDescription, crudOperation?: Capitalize<CrudlOperation>) {
   let res: string[] = [];
   if (isSchemaObjectDescription(description)) {
     res = Object.entries(description.fields)
-      .filter(([_, field]) => !(field as any).optional && !isFieldNullable(field) && getFieldSchema(field, crudOperation))
+      .filter(([_, field]) => isRequiredField(field) && getFieldSchema(field, crudOperation))
       .map(([key]) => key);
   } else if (isSchemaArrayDescription(description)) {
     res = [];

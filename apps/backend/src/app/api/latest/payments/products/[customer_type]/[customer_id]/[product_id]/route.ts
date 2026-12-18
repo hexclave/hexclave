@@ -1,9 +1,8 @@
 import { SubscriptionStatus } from "@/generated/prisma/client";
-import { customerOwnsProduct, ensureCustomerExists, ensureProductIdOrInlineProduct, isActiveSubscription } from "@/lib/payments";
+import { customerOwnsProduct, ensureClientCanAccessCustomer, ensureCustomerExists, ensureProductIdOrInlineProduct, isActiveSubscription } from "@/lib/payments";
 import { bulldozerWriteSubscription } from "@/lib/payments/bulldozer-dual-write";
 import { getOwnedProductsForCustomer, getSubscriptionMapForCustomer } from "@/lib/payments/customer-data";
 import { ensureFreePlanForBillingTeam } from "@/lib/payments/ensure-free-plan";
-import { ensureUserTeamPermissionExists } from "@/lib/request-checks";
 import { getStripeForAccount } from "@/lib/stripe";
 import { getPrismaClientForTenancy } from "@/prisma-client";
 import { createSmartRouteHandler } from "@/route-handlers/smart-route-handler";
@@ -40,27 +39,16 @@ export const DELETE = createSmartRouteHandler({
   }),
   handler: async ({ auth, params, query }, fullReq) => {
     if (auth.type === "client") {
-      const currentUser = fullReq.auth?.user;
-      if (!currentUser) {
-        throw new KnownErrors.UserAuthenticationRequired();
-      }
-      if (params.customer_type === "user") {
-        if (params.customer_id !== currentUser.id) {
-          throw new StatusError(StatusError.Forbidden, "Clients can only cancel their own subscriptions.");
-        }
-      } else if (params.customer_type === "team") {
-        const prisma = await getPrismaClientForTenancy(auth.tenancy);
-        await ensureUserTeamPermissionExists(prisma, {
-          tenancy: auth.tenancy,
-          teamId: params.customer_id,
-          userId: currentUser.id,
-          permissionId: "team_admin",
-          errorType: "required",
-          recursive: true,
-        });
-      } else {
-        throw new StatusError(StatusError.Forbidden, "Clients can only cancel user or team subscriptions they control.");
-      }
+      await ensureClientCanAccessCustomer({
+        customerType: params.customer_type,
+        customerId: params.customer_id,
+        user: fullReq.auth?.user,
+        refreshTokenId: fullReq.auth?.refreshTokenId,
+        tenancy: auth.tenancy,
+        forbiddenMessage: params.customer_type === "custom"
+          ? "Clients can only cancel user or team subscriptions they control."
+          : "Clients can only cancel their own subscriptions.",
+      });
     }
 
     const prisma = await getPrismaClientForTenancy(auth.tenancy);

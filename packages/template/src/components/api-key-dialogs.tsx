@@ -3,7 +3,7 @@
 import { yupResolver } from "@hookform/resolvers/yup";
 import { yupObject, yupString } from '@hexclave/shared/dist/schema-fields';
 import { captureError } from '@hexclave/shared/dist/utils/errors';
-import { runAsynchronously } from '@hexclave/shared/dist/utils/promises';
+import { runAsynchronouslyWithAlert } from '@hexclave/shared/dist/utils/promises';
 import { ActionDialog, Button, CopyField, Input, Label, Typography } from '@hexclave/ui';
 import { useState } from "react";
 import { useForm } from 'react-hook-form';
@@ -30,6 +30,7 @@ export const expiresInOptions = {
 export function CreateApiKeyDialog<Type extends ApiKeyType = ApiKeyType>(props: {
   open: boolean,
   onOpenChange: (open: boolean) => void,
+  description?: string,
   onKeyCreated?: (key: ApiKey<Type, true>) => void,
   createApiKey: (data: ApiKeyCreationOptions<Type>) => Promise<ApiKey<Type, true>>,
   mockMode?: boolean,
@@ -66,8 +67,6 @@ export function CreateApiKeyDialog<Type extends ApiKeyType = ApiKeyType>(props: 
 
       reset();
       props.onOpenChange(false);
-    } catch (error) {
-      captureError("Failed to create API key", { error });
     } finally {
       setLoading(false);
     }
@@ -78,13 +77,13 @@ export function CreateApiKeyDialog<Type extends ApiKeyType = ApiKeyType>(props: 
       open={props.open}
       onOpenChange={props.onOpenChange}
       title={t('Create API Key')}
-      description={t('API keys grant programmatic access to your account.')}
+      description={props.description ?? t('API keys grant programmatic access to your account.')}
     >
       <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          runAsynchronously(handleSubmit(onSubmit));
-        }}
+        onSubmit={event => runAsynchronouslyWithAlert(handleSubmit(onSubmit)(event), {
+          noErrorLogging: true,
+          onError: error => captureError('Failed to create API key', error),
+        })}
         className="space-y-4"
       >
         <div className="space-y-2">

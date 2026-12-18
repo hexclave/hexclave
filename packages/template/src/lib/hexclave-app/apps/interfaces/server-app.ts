@@ -66,6 +66,7 @@ export type StackServerApp<HasTokenStore extends boolean = boolean, ProjectId ex
     getUser(id: string): Promise<ServerUser | null>,
     getUser(options: { apiKey: string, or?: "return-null" | "anonymous", includeRestricted?: boolean }): Promise<ServerUser | null>,
     getUser(options: { from: "convex", ctx: GenericQueryCtx<any>, or?: "return-null" | "anonymous" }): Promise<ServerUser | null>,
+    checkMemberApiKey(options: { apiKey: string, teamId: string }): Promise<{ userId: string, teamId: string } | null>,
 
     // note: we don't special-case 'anonymous' here to return non-null, see GetPartialUserOptions for more details
     getPartialUser(options: GetCurrentPartialUserOptions<HasTokenStore> & { from: 'token' }): Promise<TokenPartialUser | null>,
