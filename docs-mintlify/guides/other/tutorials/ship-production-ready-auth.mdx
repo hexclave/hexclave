@@ -59,7 +59,7 @@ Client Components ship to the browser. Gating one with `useUser` controls naviga
 hide its bundled code or authorize protected backend operations. Keep secrets out of client code and
 enforce access in the server action, route handler, or backend serving the data.
 
-Read the full discussion in [User fundamentals — Protecting a page](/guides/getting-started/user-fundamentals#protecting-a-page).
+Read the full discussion in [User fundamentals — Protecting a page](/guides/getting-started/user-fundamentals#protecting-a-page-%26-requiring-a-signed-in-user).
 
 <Info>
   Treat **client-side** checks as **UX only**. Anything that mutates data or exposes another customer’s data must be enforced in server actions, route handlers, or your backend with the **secret server key** or validated tokens. For team-scoped apps, re-check [RBAC](/guides/apps/rbac/overview) on the server, not only with `usePermission`.

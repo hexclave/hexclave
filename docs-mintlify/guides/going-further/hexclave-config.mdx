@@ -42,7 +42,7 @@ export const config = defineHexclaveConfig({
 
 If you are running Hexclave with a [local dashboard](/guides/going-further/local-vs-cloud-dashboard), you already have a `hexclave.config.ts` file, and any changes you make on the dashboard will automatically be synced to the config file.
 
-If you are running Hexclave on a [cloud project](/guides/going-further/local-vs-cloud-dashboard) instead, you may need to use the [CLI's `pull` and `push`](/guides/going-further/cli#config-commands) commands to sync your config file with the cloud. In production, you would usually do this in your GitHub Actions or CI/CD pipeline.
+If you are running Hexclave on a [cloud project](/guides/going-further/local-vs-cloud-dashboard) instead, you may need to use the [CLI's `pull` and `push`](/guides/going-further/cli#hexclave-config) commands to sync your config file with the cloud. In production, you would usually do this in your GitHub Actions or CI/CD pipeline.
 
 ## How To Read This Page
 
@@ -260,7 +260,7 @@ In the tables below, `DayInterval` means `[number, "day" | "week" | "month" | "y
 
 Product lines group mutually exclusive products, such as Free, Pro, and Enterprise plans.
 
-For more information on how product lines, add-ons, and switching plans work together, see [Defining products](/guides/apps/payments/overview#defining-products).
+For more information on how product lines, add-ons, and switching plans work together, see [Defining products](/guides/apps/payments/products-and-pricing#defining-products).
 
 | Field | Type | Description |
 | --- | --- | --- |
@@ -284,7 +284,7 @@ Each price must include at least one supported currency. Currency amounts are de
 
 Items are quantifiable entitlements, such as credits, seats, messages, or API calls.
 
-For more information on item balances and consuming entitlements in your app, see [Checking item balances](/guides/apps/payments/overview#checking-item-balances).
+For more information on item balances and consuming entitlements in your app, see [Checking item balances](/guides/apps/payments/items-and-entitlements#checking-item-balances).
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
