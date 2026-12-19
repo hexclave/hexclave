@@ -64,6 +64,7 @@ API keys can be obtained through:
   value: string | { lastFour: string }; //$stack-link-to:#apikeyvalue
   type: "user" | "team"; //$stack-link-to:#apikeytype
   userId?: string; //$stack-link-to:#apikeyuserid
+  memberTeamId?: string; //$stack-link-to:#apikeymemberteamid
   teamId?: string; //$stack-link-to:#apikeyteamid
 
   isValid(): boolean; //$stack-link-to:#apikeyisvalid
@@ -159,6 +160,17 @@ API keys can be obtained through:
     </MethodContent>
     <MethodAside title="Type Definition">
       ```typescript declare const userId: string | undefined; ```
+    </MethodAside>
+  </MethodLayout>
+</ApiKeySection>
+
+<ApiKeySection type="apiKey" property="memberTeamId" defaultOpen={false}>
+  <MethodLayout>
+    <MethodContent>
+      For a user API key scoped to one team membership, the ID of that team. `undefined` for account-wide user keys and for team API keys. See [personal keys for one team](/guides/apps/api-keys/overview#personal-keys-for-one-team).
+    </MethodContent>
+    <MethodAside title="Type Definition">
+      ```typescript declare const memberTeamId: string | undefined; ```
     </MethodAside>
   </MethodLayout>
 </ApiKeySection>
@@ -362,6 +374,12 @@ When creating an API key using [`user.createApiKey()`](/sdk/types/user#currentus
   monitored by Hexclave's secret scanner, which can revoke them if detected in
   public code repositories. **Public API Keys** are designed for client-side
   code where exposure is not a concern.
+</ParamField>
+
+<ParamField body="memberTeamId" type="string">
+  User API keys only. Limits the key to the user's membership in this team
+  instead of granting account-wide access. Validate it with
+  [`hexclaveServerApp.checkMemberApiKey()`](/sdk/objects/hexclave-app#hexclaveserverapp-checkmemberapikey-options).
 </ParamField>
 
 ```typescript

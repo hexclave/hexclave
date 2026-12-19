@@ -76,6 +76,13 @@ You can get `Team` objects with the `user.useTeams()` or `user.listTeams()` func
   listApiKeys(): Promise<TeamApiKey[]>; //$stack-link-to:#teamlistapikeys
   useApiKeys(): TeamApiKey[]; //$stack-link-to:#teamuseapikeys
 
+  getIdentityAccess([options]): Promise<TeamIdentityAccess>; //$stack-link-to:#teamgetidentityaccess
+  signInWithSso([options]): Promise<void>; //$stack-link-to:#teamsigninwithsso
+  getIdentity(): Promise<TeamIdentity>; //$stack-link-to:#teamgetidentity
+  updateIdentity(options): Promise<TeamIdentity>; //$stack-link-to:#teamupdateidentity
+  rotateScimToken(options): Promise<...>; //$stack-link-to:#teamrotatescimtoken
+  disableScim(options): Promise<...>; //$stack-link-to:#teamdisablescim
+
   createCheckoutUrl(options): Promise<string>; //$stack-link-to:#teamcreatecheckouturl
   createPaymentMethodSetupIntent(): Promise<...>; //$stack-link-to:#teamcreatepaymentmethodsetupintent
   setDefaultPaymentMethodFromSetupIntent(id): Promise<...>; //$stack-link-to:#teamsetdefaultpaymentmethodfromsetupintent
@@ -446,6 +453,314 @@ You can get `Team` objects with the `user.useTeams()` or `user.listTeams()` func
   </MethodLayout>
 </TeamSection>
 
+## SSO & SCIM
+
+These methods read and manage [team SSO and SCIM](/guides/apps/teams/sso-and-scim). On a client `Team`, `getIdentity()`, `updateIdentity()`, `rotateScimToken()` and `disableScim()` require both the `$update_team` and `$remove_members` permissions. The methods that change settings take the `version` returned by `getIdentity()` as `expectedVersion`. If another change happened in the meantime, they fail with status `409`; reload the settings and review them before retrying.
+
+<TeamSection type="team" property="getIdentityAccess" signature="[options]" defaultOpen={false}>
+  <MethodLayout>
+    <MethodContent>
+      Checks whether the current session can access the team under its SSO policy. Use it on your server before acting on a team, together with the user's permission check.
+
+      <ContentSection title="Parameters">
+        <ParamField body="options.tokenStore" type="TokenStoreInit">
+          The token store of the incoming request. Pass it when you got the team from `hexclaveServerApp.getTeam(teamId)` instead of from the request's user.
+        </ParamField>
+      </ContentSection>
+
+      <MethodReturns type="Promise<TeamIdentityAccess>">
+        <ParamField body="allowed" type="boolean">
+          Whether the session can access the team right now.
+        </ParamField>
+
+        <ParamField body="providerId" type="string | null">
+          The ID of the team's assigned sign-in provider, or `null` if none is assigned.
+        </ParamField>
+
+        <ParamField body="requireSso" type="boolean">
+          Whether the team requires sign-in through the assigned provider.
+        </ParamField>
+
+        <ParamField body="ssoVerified" type="boolean">
+          Whether the current session signed in through the assigned provider.
+        </ParamField>
+      </MethodReturns>
+    </MethodContent>
+
+    <MethodAside>
+      <AsideSection title="Signature">
+        ```typescript
+        declare function getIdentityAccess(options?: {
+          tokenStore?: TokenStoreInit;
+        }): Promise<{
+          allowed: boolean;
+          providerId: string | null;
+          requireSso: boolean;
+          ssoVerified: boolean;
+        }>;
+        ```
+      </AsideSection>
+
+      <AsideSection title="Examples">
+        ```typescript
+        const access = await team.getIdentityAccess();
+        if (!access.allowed) {
+          return new Response("Forbidden", { status: 403 });
+        }
+        ```
+      </AsideSection>
+    </MethodAside>
+
+  </MethodLayout>
+</TeamSection>
+
+<TeamSection type="team" property="signInWithSso" signature="[options]" defaultOpen={false}>
+  <MethodLayout>
+    <MethodContent>
+      Redirects the browser to the team's assigned sign-in provider, so an existing member can verify their session for a team that requires SSO. Only works in the browser. Throws an error if the team has no active provider.
+
+      <ContentSection title="Parameters">
+        <ParamField body="options.returnTo" type="string">
+          The URL to return to after sign-in.
+        </ParamField>
+      </ContentSection>
+
+      <MethodReturns type="Promise<void>" />
+    </MethodContent>
+
+    <MethodAside>
+      <AsideSection title="Signature">
+        ```typescript
+        declare function signInWithSso(options?: { returnTo?: string }): Promise<void>;
+        ```
+      </AsideSection>
+
+      <AsideSection title="Examples">
+        ```typescript
+        const access = await team.getIdentityAccess();
+        if (access.requireSso && !access.ssoVerified) {
+          await team.signInWithSso({ returnTo: window.location.href });
+        }
+        ```
+      </AsideSection>
+    </MethodAside>
+
+  </MethodLayout>
+</TeamSection>
+
+<TeamSection type="team" property="getIdentity" defaultOpen={false}>
+  <MethodLayout>
+    <MethodContent>
+      Gets the team's SSO and provisioning settings. The result never includes the SCIM bearer token.
+
+      <MethodReturns type="Promise<TeamIdentity>">
+        <ParamField body="version" type="string">
+          The current settings version. Pass it as `expectedVersion` to the methods that change settings.
+        </ParamField>
+
+        <ParamField body="providerId" type="string | null">
+          The ID of the assigned sign-in provider, or `null` if none is assigned.
+        </ParamField>
+
+        <ParamField body="requireSso" type="boolean">
+          Whether team access requires a session established through the assigned provider.
+        </ParamField>
+
+        <ParamField body="autoJoin" type="boolean">
+          Whether anyone who signs in through the assigned provider joins the team.
+        </ParamField>
+
+        <ParamField body="defaultPermissionIds" type="string[]">
+          The permissions given to new members who join through the assigned provider.
+        </ParamField>
+
+        <ParamField body="providerChanged" type="boolean">
+          Whether the assigned provider's issuer or client ID changed since it was assigned. Team access is blocked until a project administrator reviews the change.
+        </ParamField>
+
+        <ParamField body="providerReview" type="{ issuerUrl: string; clientId: string; fingerprint: string } | null">
+          The provider configuration to review before reapproving a changed provider.
+        </ParamField>
+
+        <ParamField body="scimEnabled" type="boolean">
+          Whether SCIM provisioning is enabled.
+        </ParamField>
+
+        <ParamField body="scimBaseUrl" type="string">
+          The SCIM base URL to enter in the identity provider.
+        </ParamField>
+
+        <ParamField body="availableProviders" type="{ id: string; displayName: string }[]">
+          The providers the caller can assign to the team.
+        </ParamField>
+
+        <ParamField body="availablePermissionIds" type="string[]">
+          The permission IDs the caller can choose as default permissions.
+        </ParamField>
+      </MethodReturns>
+    </MethodContent>
+
+    <MethodAside>
+      <AsideSection title="Signature">
+        ```typescript
+        declare function getIdentity(): Promise<TeamIdentity>;
+        ```
+      </AsideSection>
+
+      <AsideSection title="Examples">
+        ```typescript
+        const identity = await team.getIdentity();
+        console.log(identity.providerId, identity.requireSso);
+        ```
+      </AsideSection>
+    </MethodAside>
+
+  </MethodLayout>
+</TeamSection>
+
+<TeamSection type="team" property="updateIdentity" signature="options" defaultOpen={false}>
+  <MethodLayout>
+    <MethodContent>
+      Updates the team's sign-in provider and enrollment policy, and returns the new settings. Pass every policy field; read the current values with `getIdentity()` first so you don't overwrite them.
+
+      On a client `Team`, `providerId` must stay the current value: only project administrators and server callers assign, change or disconnect providers. Client callers can only choose default permissions they hold. A team manager must verify their own session through SSO before turning on `requireSso`.
+
+      <ContentSection title="Parameters">
+        <ParamField body="options.expectedVersion" type="string" required>
+          The `version` returned by `getIdentity()`.
+        </ParamField>
+
+        <ParamField body="options.providerId" type="string | null" required>
+          The provider to assign, from `availableProviders`. Pass `null` to disconnect the provider, together with `requireSso: false`, `autoJoin: false` and `defaultPermissionIds: []`. Disconnecting deletes the SCIM directory and revokes membership keys.
+        </ParamField>
+
+        <ParamField body="options.requireSso" type="boolean" required>
+          Whether team access requires a session established through the provider. Turning it on revokes existing membership keys.
+        </ParamField>
+
+        <ParamField body="options.autoJoin" type="boolean" required>
+          Whether anyone who signs in through the provider joins the team.
+        </ParamField>
+
+        <ParamField body="options.defaultPermissionIds" type="string[]" required>
+          The permissions given to new members who join through the assigned provider.
+        </ParamField>
+
+        <ParamField body="options.confirmProviderChange" type="boolean">
+          Set to `true` to reapprove a provider whose configuration changed (`providerChanged` is `true`). Only project administrators and server callers can reapprove. Reapproving clears team SSO proofs, the SCIM directory and token, and membership keys.
+        </ParamField>
+
+        <ParamField body="options.expectedProviderFingerprint" type="string">
+          Required with `confirmProviderChange`. The `providerReview.fingerprint` you reviewed.
+        </ParamField>
+      </ContentSection>
+
+      <MethodReturns type="Promise<TeamIdentity>" />
+    </MethodContent>
+
+    <MethodAside>
+      <AsideSection title="Signature">
+        ```typescript
+        declare function updateIdentity(options: {
+          expectedVersion: string;
+          providerId: string | null;
+          requireSso: boolean;
+          autoJoin: boolean;
+          defaultPermissionIds: string[];
+          confirmProviderChange?: boolean;
+          expectedProviderFingerprint?: string;
+        }): Promise<TeamIdentity>;
+        ```
+      </AsideSection>
+
+      <AsideSection title="Examples">
+        ```typescript
+        const identity = await team.getIdentity();
+        await team.updateIdentity({
+          expectedVersion: identity.version,
+          providerId: identity.providerId,
+          requireSso: true,
+          autoJoin: identity.autoJoin,
+          defaultPermissionIds: identity.defaultPermissionIds,
+        });
+        ```
+      </AsideSection>
+    </MethodAside>
+
+  </MethodLayout>
+</TeamSection>
+
+<TeamSection type="team" property="rotateScimToken" signature="options" defaultOpen={false}>
+  <MethodLayout>
+    <MethodContent>
+      Enables SCIM provisioning, or rotates the SCIM bearer token if SCIM is already enabled. The new token is returned only once; store it in your identity provider's provisioning settings.
+
+      Enabling SCIM for the first time turns off auto-join, clears existing team SSO proofs and revokes existing membership keys. Rotating invalidates the previous token immediately and keeps the directory.
+
+      <ContentSection title="Parameters">
+        <ParamField body="options.expectedVersion" type="string" required>
+          The `version` returned by `getIdentity()`.
+        </ParamField>
+      </ContentSection>
+
+      <MethodReturns type="Promise<{ token: string; version: string }>" />
+    </MethodContent>
+
+    <MethodAside>
+      <AsideSection title="Signature">
+        ```typescript
+        declare function rotateScimToken(options: {
+          expectedVersion: string;
+        }): Promise<{ token: string; version: string }>;
+        ```
+      </AsideSection>
+
+      <AsideSection title="Examples">
+        ```typescript
+        const { version } = await team.getIdentity();
+        const { token } = await team.rotateScimToken({ expectedVersion: version });
+        // Show the token to the administrator once. Don't log it.
+        ```
+      </AsideSection>
+    </MethodAside>
+
+  </MethodLayout>
+</TeamSection>
+
+<TeamSection type="team" property="disableScim" signature="options" defaultOpen={false}>
+  <MethodLayout>
+    <MethodContent>
+      Disconnects SCIM provisioning and revokes its token. Directory bindings are deleted and existing team memberships are kept, so review the member list first. Auto-join stays off.
+
+      <ContentSection title="Parameters">
+        <ParamField body="options.expectedVersion" type="string" required>
+          The `version` returned by `getIdentity()`.
+        </ParamField>
+      </ContentSection>
+
+      <MethodReturns type="Promise<{ version: string }>" />
+    </MethodContent>
+
+    <MethodAside>
+      <AsideSection title="Signature">
+        ```typescript
+        declare function disableScim(options: {
+          expectedVersion: string;
+        }): Promise<{ version: string }>;
+        ```
+      </AsideSection>
+
+      <AsideSection title="Examples">
+        ```typescript
+        const { version } = await team.getIdentity();
+        await team.disableScim({ expectedVersion: version });
+        ```
+      </AsideSection>
+    </MethodAside>
+
+  </MethodLayout>
+</TeamSection>
+
 ## Billing & Payments
 
 <TeamSection type="team" property="createCheckoutUrl" signature="options" defaultOpen={false}>
@@ -775,6 +1090,7 @@ Calling `serverUser.getTeam(...)` and `serverUser.listTeams()` will return `Serv
     useUsers(): ServerTeamUser[]; //$stack-link-to:#serverteamuseusers
     addUser(userId): Promise<void>; //$stack-link-to:#serverteamadduser
     removeUser(userId): Promise<void>; //$stack-link-to:#serverteamremoveuser
+    checkMemberAccess(options): Promise<...>; //$stack-link-to:#serverteamcheckmemberaccess
 };`}
 />
 
@@ -961,6 +1277,69 @@ Calling `serverUser.getTeam(...)` and `serverUser.listTeams()` will return `Serv
       <AsideSection title="Examples">
         ```typescript
         await team.removeUser("user_id_123");
+        ```
+      </AsideSection>
+    </MethodAside>
+
+  </MethodLayout>
+</ServerTeamSection>
+
+<ServerTeamSection type="serverTeam" property="checkMemberAccess" signature="options" defaultOpen={false}>
+  <MethodLayout>
+    <MethodContent>
+      Checks whether a user's membership in the team can still use a credential that your application stores itself, such as API keys in your own key store. See [keep your own API key store](/guides/apps/teams/sso-and-scim#keep-your-own-api-key-store).
+
+      This checks membership and directory status only. It doesn't verify session SSO or permissions.
+
+      Omit `membershipVersion` when you issue a credential, and store the returned `membershipVersion` with it. Pass the stored version on every later check. Removing and re-adding the user changes the version, so old credentials fail.
+
+      <ContentSection title="Parameters">
+        <ParamField body="options.userId" type="string" required>
+          The ID of the user who owns the credential.
+        </ParamField>
+
+        <ParamField body="options.membershipVersion" type="string">
+          The membership version stored with the credential. Omit only at issuance.
+        </ParamField>
+      </ContentSection>
+
+      <MethodReturns type="Promise<{ allowed: boolean; membershipVersion: string | null; revoked: boolean }>">
+        <ParamField body="allowed" type="boolean">
+          Whether the credential can be used now. Deny access when this is `false`.
+        </ParamField>
+
+        <ParamField body="membershipVersion" type="string | null">
+          The current membership version when `allowed` is `true`, otherwise `null`.
+        </ParamField>
+
+        <ParamField body="revoked" type="boolean">
+          `true` if the membership was removed, replaced, or its credentials were reset, so you should revoke the credential permanently. When `allowed` and `revoked` are both `false`, access is temporarily unavailable; deny the request but keep the credential.
+        </ParamField>
+      </MethodReturns>
+    </MethodContent>
+
+    <MethodAside>
+      <AsideSection title="Signature">
+        ```typescript
+        declare function checkMemberAccess(options: {
+          userId: string;
+          membershipVersion?: string;
+        }): Promise<
+          | { allowed: true; membershipVersion: string; revoked: false }
+          | { allowed: false; membershipVersion: null; revoked: boolean }
+        >;
+        ```
+      </AsideSection>
+
+      <AsideSection title="Examples">
+        ```typescript
+        const access = await serverTeam.checkMemberAccess({
+          userId: key.userId,
+          membershipVersion: key.membershipVersion,
+        });
+        if (!access.allowed) {
+          return new Response("Forbidden", { status: 403 });
+        }
         ```
       </AsideSection>
     </MethodAside>
