@@ -811,6 +811,7 @@ model ContactChannel {
   @@unique([tenancyId, type, value, usedForAuth])
   @@index([tenancyId, sequenceId], name: "ContactChannel_tenancyId_sequenceId_idx")
   @@index([shouldUpdateSequenceId, tenancyId], name: "ContactChannel_shouldUpdateSequenceId_idx")
+  @@index([value(ops: raw("gin_trgm_ops"))], type: Gin, map: "ContactChannel_value_trgm_idx")
 }
 
 model AuthMethod {
