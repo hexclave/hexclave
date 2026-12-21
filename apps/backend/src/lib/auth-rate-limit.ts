@@ -30,9 +30,10 @@ export async function limitAuthAttempts(
     keyHashes.push(hashKey("user", subject.userId));
   }
 
-  // Keep one first try per possible send inside the existing account cap.
+  // In the last five slots, allow a fresh code enough room for a typo,
+  // check-code and redemption. Every request still consumes the shared cap.
   const reserve = operation === "otp-verify"
-    ? { challengeHash: hashKey("challenge", subject.codeId), slots: limits["otp-send"] }
+    ? { challengeHash: hashKey("challenge", subject.codeId), slots: 5, attemptsPerChallenge: 3 }
     : undefined;
   if (!await consumeRateLimit({ keyHashes, operation, windowMs: 10 * 60_000, limit: limits[operation], reserve })) {
     throw new KnownErrors.AuthRateLimitExceeded();

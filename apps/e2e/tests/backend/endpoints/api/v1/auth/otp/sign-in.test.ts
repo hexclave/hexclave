@@ -434,10 +434,12 @@ it("shares the OTP budget across resends and check-code without revealing a corr
   expect(await submit(`!!!!!!${nonces[0]}`, true)).toMatchObject(limited);
   expect(await submit(original, false)).toMatchObject(limited);
 
-  // Repeated guesses must leave room for the first try on another challenge.
+  // A fresh code can survive a typo and a preflight check before sign-in.
   const fresh = await Auth.Otp.sendSignInCode();
   const nonce = fresh.sendSignInCodeResponse.body.nonce;
   const correct = await Auth.Otp.getSignInCodeFromMailbox(nonce);
+  expect((await submit(`!!!!!!${nonce}`, false)).status).toBe(404);
+  expect(await submit(correct, true)).toMatchObject({ status: 200, body: { is_code_valid: true } });
   expect((await submit(correct, false)).status).toBe(200);
 });
 
