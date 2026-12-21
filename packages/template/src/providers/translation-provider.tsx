@@ -1,5 +1,5 @@
 import { throwErr } from "@hexclave/shared/dist/utils/errors";
-import { getTranslations, translationKeys } from "../lib/auth-translations";
+import { getTranslations, translationKeys } from "./auth-translations";
 import { TranslationProviderClient } from "./translation-provider-client";
 
 export function TranslationProvider({ lang, translationOverrides, children }: {
