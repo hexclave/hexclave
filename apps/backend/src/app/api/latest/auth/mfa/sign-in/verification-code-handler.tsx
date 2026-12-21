@@ -45,8 +45,10 @@ export const mfaVerificationCodeHandler = createVerificationCodeHandler({
     bodyType: yupString().oneOf(["json"]).defined(),
     body: signInResponseSchema.defined(),
   }),
-  async validate(tenancy, method, data, body) {
+  async limitAttempt(tenancy, _method, data) {
     await limitAuthAttempts(tenancy.id, "totp-verify", { userId: data.user_id });
+  },
+  async validate(tenancy, method, data, body) {
     const prisma = await getPrismaClientForTenancy(tenancy);
     const user = await prisma.projectUser.findUniqueOrThrow({
       where: {

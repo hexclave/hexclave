@@ -162,7 +162,13 @@ it("does not reset the TOTP budget when a new challenge is issued", async ({ exp
   for (const guess of guesses) {
     expect(guess.body.code).toBe("INVALID_TOTP_CODE");
   }
-  expect(await verify(await challenge(), generateTOTP(totpSecret, 30, 6))).toMatchObject({
+  const fresh = await challenge();
+  // Rejected requests must not exhaust the challenge's own 20 attempts.
+  const blocked = await Promise.all(Array.from({ length: 20 }, () => verify(fresh, "never-valid-totp")));
+  for (const response of blocked) {
+    expect(response.status).toBe(429);
+  }
+  expect(await verify(fresh, generateTOTP(totpSecret, 30, 6))).toMatchObject({
     status: 429, body: { code: "AUTH_RATE_LIMIT_EXCEEDED" },
   });
 }, { retry: 1 }); // Requests may straddle a ten-minute window boundary.

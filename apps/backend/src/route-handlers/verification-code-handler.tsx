@@ -118,7 +118,8 @@ export function createVerificationCodeHandler<
   detailsResponse?: yup.Schema<DetailsResponse>,
   response: yup.Schema<Response>,
   complianceSignInAttempt?: boolean,
-  limitOtpAttempt?(tenancy: Tenancy, method: Method): Promise<void>,
+  lookupByNonce?: boolean,
+  limitAttempt?(tenancy: Tenancy, method: Method, data: Data): Promise<void>,
   send?(
     codeObject: CodeObject<Data, Method, string | URL>,
     createOptions: CreateCodeOptions<Data, Method, string | URL>,
@@ -197,7 +198,7 @@ export function createVerificationCodeHandler<
       // Only email OTPs expose a nonce. Resolve the stored recipient before
       // comparing the short prefix, including on check-code and wrong guesses.
       const nonce = code.slice(6);
-      if (options.limitOtpAttempt && !/^[a-z0-9]{39}$/.test(nonce)) {
+      if (options.lookupByNonce && !/^[a-z0-9]{39}$/.test(nonce)) {
         throw new KnownErrors.VerificationCodeNotFound();
       }
       const verificationCode = await globalPrismaClient.verificationCode.findFirst({
@@ -205,7 +206,7 @@ export function createVerificationCodeHandler<
           projectId: auth.project.id,
           branchId: auth.branchId,
           type: options.type,
-          code: options.limitOtpAttempt ? { endsWith: nonce } : code,
+          code: options.lookupByNonce ? { endsWith: nonce } : code,
         },
       });
 
@@ -261,7 +262,7 @@ export function createVerificationCodeHandler<
         throw new KnownErrors.VerificationCodeMaxAttemptsReached;
       }
 
-      await options.limitOtpAttempt?.(auth.tenancy, validatedMethod);
+      await options.limitAttempt?.(auth.tenancy, validatedMethod, validatedData);
       const attempt = await globalPrismaClient.verificationCode.updateMany({
         where: {
           projectId: auth.project.id,
