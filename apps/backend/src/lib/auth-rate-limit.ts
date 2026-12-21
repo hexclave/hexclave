@@ -30,8 +30,8 @@ export async function limitAuthAttempts(
     keyHashes.push(hashKey("user", subject.userId));
   }
 
-  // In the last five slots, allow a fresh code enough room for a typo,
-  // check-code and redemption. Every request still consumes the shared cap.
+  // Only codes with fewer than three attempts can use the final five shared slots.
+  // Checking a code consumes a slot and does not reserve one for redemption.
   const reserve = operation === "otp-verify"
     ? { challengeHash: hashKey("challenge", subject.codeId), slots: 5, attemptsPerChallenge: 3 }
     : undefined;
