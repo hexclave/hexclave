@@ -17,7 +17,7 @@ const limits = {
 export async function limitAuthAttempts(
   tenancyId: string,
   ...[operation, subject]:
-    | ["otp-verify", { email: string, userId?: string, codeId: string }]
+    | ["otp-verify", { email: string, userId?: string, codeId: string, isPreflight?: boolean }]
     | [Exclude<keyof typeof limits, "otp-verify">, { userId: string } | { email: string, userId?: string }]
 ) {
   // The address stays stable through signup. Once known, also count the
@@ -31,11 +31,13 @@ export async function limitAuthAttempts(
   }
 
   // Only codes with fewer than three attempts can use the final five shared slots.
-  // Checking a code consumes a slot and does not reserve one for redemption.
+  // A preflight must leave room for redemption under both limits. Evaluate
+  // admission as if the check had already spent one attempt, but charge only one.
+  const headroom = operation === "otp-verify" && subject.isPreflight ? 1 : 0;
   const reserve = operation === "otp-verify"
-    ? { challengeHash: hashKey("challenge", subject.codeId), slots: 5, attemptsPerChallenge: 3 }
+    ? { challengeHash: hashKey("challenge", subject.codeId), slots: 5, attemptsPerChallenge: 3 - headroom }
     : undefined;
-  if (!await consumeRateLimit({ keyHashes, operation, windowMs: 10 * 60_000, limit: limits[operation], reserve })) {
+  if (!await consumeRateLimit({ keyHashes, operation, windowMs: 10 * 60_000, limit: limits[operation] - headroom, reserve })) {
     throw new KnownErrors.AuthRateLimitExceeded();
   }
 

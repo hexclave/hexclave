@@ -30,7 +30,7 @@ function MfaForm({ onSuccess, onCancel }: {
   const [error, setError] = useState<string | null>(null);
   const [verified, setVerified] = useState<boolean>(false);
 
-  const [rateLimited, setRateLimited] = useState(false);
+  const [recovery, setRecovery] = useState<"rate-limited" | "expired" | null>(null);
   const [attemptCode, setAttemptCode] = useState<string | null>(null);
 
   useEffect(() => {
@@ -45,7 +45,7 @@ function MfaForm({ onSuccess, onCancel }: {
 
   // Handle OTP verification when code is complete
   useEffect(() => {
-    if (otp.length === 6 && !submitting && !rateLimited) {
+    if (otp.length === 6 && !submitting && !verified) {
       // Blur any focused inputs
       if (document.activeElement instanceof HTMLElement) {
         document.activeElement.blur();
@@ -58,6 +58,7 @@ function MfaForm({ onSuccess, onCancel }: {
       }
 
       setSubmitting(true);
+      setRecovery(null);
       setError(null);
 
       if (attemptCode) {
@@ -85,9 +86,9 @@ function MfaForm({ onSuccess, onCancel }: {
           })
           .catch((e) => {
             if (KnownErrors.AuthRateLimitExceeded.isInstance(e)) {
-              window.sessionStorage.removeItem("hexclave_mfa_attempt_code");
-              window.sessionStorage.removeItem("stack_mfa_attempt_code");
-              setRateLimited(true);
+              setRecovery("rate-limited");
+            } else if (KnownErrors.VerificationCodeExpired.isInstance(e) || KnownErrors.VerificationCodeMaxAttemptsReached.isInstance(e)) {
+              setRecovery("expired");
             } else if (e instanceof KnownErrors.InvalidTotpCode) {
               setError(t("Invalid TOTP code"));
             } else {
@@ -96,9 +97,7 @@ function MfaForm({ onSuccess, onCancel }: {
           })
           .finally(() => {
             setSubmitting(false);
-            if (!verified) {
-              setOtp("");
-            }
+            setOtp("");
           });
       } else {
         setSubmitting(false);
@@ -110,7 +109,7 @@ function MfaForm({ onSuccess, onCancel }: {
     if (otp.length !== 0 && otp.length !== 6) {
       setError(null);
     }
-  }, [otp, submitting, onSuccess, attemptCode, hexclaveApp, t, verified, rateLimited]);
+  }, [otp, submitting, onSuccess, attemptCode, hexclaveApp, t, verified]);
 
 
   const inputStyleClass = useMemo(() => {
@@ -125,17 +124,6 @@ function MfaForm({ onSuccess, onCancel }: {
     return "focus:ring-primary/50";
   }, [error, verified]);
 
-  if (rateLimited) {
-    return (
-      <div className="flex flex-col gap-4 text-center">
-        <p role="alert">{t("Too many attempts. Wait 10 minutes, then start sign-in again.")}</p>
-        <Button onClick={() => hexclaveApp.redirectToSignIn({ replace: true, noRedirectBack: true })}>
-          {t("Sign in again")}
-        </Button>
-      </div>
-    );
-  }
-
   return (
     <div className="flex flex-col items-stretch stack-scope">
       <Typography className="mb-4 text-center text-sm text-muted-foreground">{t("Enter the six-digit code from your authenticator app")}</Typography>
@@ -147,7 +135,7 @@ function MfaForm({ onSuccess, onCancel }: {
           placeholder="······"
           value={otp}
           onChange={(value) => setOtp(value.toUpperCase())}
-          disabled={submitting || verified}
+          disabled={submitting || verified || recovery === "expired"}
         >
           <InputOTPGroup>
             {[0, 1, 2, 3, 4, 5].map((index) => (
@@ -182,6 +170,19 @@ function MfaForm({ onSuccess, onCancel }: {
           {error !== null && !submitting && !verified ? <FormWarningText text={error} /> : null}
         </div>
       </form>
+
+      {recovery && (
+        <div className="flex flex-col gap-4 text-center">
+          <p role="alert">{recovery === "expired" ? t("Verification failed") : t("Too many attempts. Try again shortly. If your session expires, sign in again.")}</p>
+          <Button onClick={() => {
+            window.sessionStorage.removeItem("hexclave_mfa_attempt_code");
+            window.sessionStorage.removeItem("stack_mfa_attempt_code");
+            return hexclaveApp.redirectToSignIn({ replace: true, noRedirectBack: true });
+          }}>
+            {t("Sign in again")}
+          </Button>
+        </div>
+      )}
 
       {/* Cancel Button */}
       {onCancel && !verified && (

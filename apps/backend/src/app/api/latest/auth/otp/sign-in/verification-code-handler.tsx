@@ -91,7 +91,7 @@ export const signInVerificationCodeHandler = createVerificationCodeHandler({
   }),
   complianceSignInAttempt: true,
   lookupByNonce: true,
-  async limitAttempt(tenancy, method, _data, codeId) {
+  async limitAttempt(tenancy, method, _data, codeId, isPreflight) {
     // Signup codes can acquire an owner after issuance. Never transfer an
     // existing account's code to a new owner or charge the wrong account.
     const channel = await getAuthContactChannelWithEmailNormalization(await getPrismaClientForTenancy(tenancy), {
@@ -101,7 +101,7 @@ export const signInVerificationCodeHandler = createVerificationCodeHandler({
     if (method.user_id !== undefined && method.user_id !== userId) {
       throw new KnownErrors.VerificationCodeNotFound();
     }
-    await limitAuthAttempts(tenancy.id, "otp-verify", { email: method.email, userId, codeId });
+    await limitAuthAttempts(tenancy.id, "otp-verify", { email: method.email, userId, codeId, isPreflight });
     return { ...method, user_id: userId };
   },
   response: yupObject({

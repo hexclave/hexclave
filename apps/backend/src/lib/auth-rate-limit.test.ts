@@ -81,7 +81,9 @@ it("allows bounded OTP retries in the reserve without exceeding the shared limit
   for (const result of concurrent) {
     if (result.status === "rejected") expect(result.reason).toMatchObject({ statusCode: 429 });
   }
-  await attempt("d");
+  const check = () => limitAuthAttempts(tenant, "otp-verify", { email: "first@example.com", userId, codeId: "d", isPreflight: true });
+  await check();
+  await expect(check()).rejects.toMatchObject({ statusCode: 429 });
   await attempt("d");
   await expect(attempt("d")).rejects.toMatchObject({ statusCode: 429 });
   await expect(attempt("h")).rejects.toMatchObject({ statusCode: 429 });

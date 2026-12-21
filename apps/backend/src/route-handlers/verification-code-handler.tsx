@@ -120,7 +120,7 @@ export function createVerificationCodeHandler<
   response: yup.Schema<Response>,
   complianceSignInAttempt?: boolean,
   lookupByNonce?: boolean,
-  limitAttempt?(tenancy: Tenancy, method: Method, data: Data, codeId: string): Promise<Method>,
+  limitAttempt?(tenancy: Tenancy, method: Method, data: Data, codeId: string, isPreflight: boolean): Promise<Method>,
   send?(
     codeObject: CodeObject<Data, Method, string | URL>,
     createOptions: CreateCodeOptions<Data, Method, string | URL>,
@@ -256,7 +256,9 @@ export function createVerificationCodeHandler<
         logOtpFailure("used_otp", verificationCode.method);
         throw new KnownErrors.VerificationCodeAlreadyUsed();
       }
-      if (verificationCode.attemptCount >= maxAttempts) {
+      const isPreflight = options.lookupByNonce === true && handlerType === "check";
+      const attemptLimit = isPreflight ? maxAttempts - 1 : maxAttempts;
+      if (verificationCode.attemptCount >= attemptLimit) {
         logOtpFailure("max_attempts", verificationCode.method);
         throw new KnownErrors.VerificationCodeMaxAttemptsReached;
       }
@@ -273,14 +275,14 @@ export function createVerificationCodeHandler<
         throw error;
       }
       if (options.limitAttempt) {
-        validatedMethod = await options.limitAttempt(auth.tenancy, validatedMethod, validatedData, verificationCode.id);
+        validatedMethod = await options.limitAttempt(auth.tenancy, validatedMethod, validatedData, verificationCode.id, isPreflight);
       }
       const attempt = await globalPrismaClient.verificationCode.updateMany({
         where: {
           projectId: auth.project.id,
           branchId: auth.branchId,
           id: verificationCode.id,
-          attemptCount: { lt: maxAttempts },
+          attemptCount: { lt: attemptLimit },
         },
         data: { attemptCount: { increment: 1 } },
       });

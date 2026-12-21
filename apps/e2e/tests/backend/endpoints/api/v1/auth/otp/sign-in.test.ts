@@ -425,10 +425,11 @@ it("shares the OTP budget across resends and check-code without revealing a corr
     check ? "/api/v1/auth/otp/sign-in/check-code" : "/api/v1/auth/otp/sign-in",
     { method: "POST", accessType: "client", body: { code } },
   );
-  const guesses = await Promise.all(Array.from({ length: 15 }, (_, i) => submit(`!!!!!!${nonces[i % 2]}`, i % 2 === 0)));
+  const guesses = await Promise.all(Array.from({ length: 14 }, (_, i) => submit(`!!!!!!${nonces[i % 2]}`, i % 2 === 0)));
   for (const guess of guesses) {
-    expect(guess.body.code).toBe("VERIFICATION_CODE_NOT_FOUND");
+    expect(guess).toMatchObject({ status: 404, body: { code: "VERIFICATION_CODE_NOT_FOUND" } });
   }
+  expect((await submit(`!!!!!!${nonces[0]}`, false)).status).toBe(404);
   const limited = { status: 429, body: { code: "AUTH_RATE_LIMIT_EXCEEDED" } };
   const original = await Auth.Otp.getSignInCodeFromMailbox(nonces[0]);
   expect(await submit(`!!!!!!${nonces[0]}`, true)).toMatchObject(limited);
@@ -440,6 +441,7 @@ it("shares the OTP budget across resends and check-code without revealing a corr
   const correct = await Auth.Otp.getSignInCodeFromMailbox(nonce);
   expect((await submit(`!!!!!!${nonce}`, false)).status).toBe(404);
   expect(await submit(correct, true)).toMatchObject({ status: 200, body: { is_code_valid: true } });
+  expect(await submit(correct, true)).toMatchObject(limited);
   expect((await submit(correct, false)).status).toBe(200);
 });
 
