@@ -232,18 +232,15 @@ export function createVerificationCodeHandler<
         logOtpFailure("invalid_otp", undefined);
         throw new KnownErrors.VerificationCodeNotFound();
       }
-      // Email OTP, MFA and unsubscribe codes share a legacy database type.
-      // Reject codes for a different flow before disclosing their status.
-      let validatedMethod: Method;
-      let validatedData: Data;
-      try {
-        validatedMethod = await options.method.validate(verificationCode.method, { strict: true });
-        validatedData = await options.data.validate(verificationCode.data, { strict: true });
-      } catch (error) {
-        if (options.type === VerificationCodeType.ONE_TIME_PASSWORD && error instanceof yup.ValidationError) {
+      // These flows share a database type. Check their distinguishing fields
+      // before returning status, without requiring the current payload schema.
+      if (options.type === VerificationCodeType.ONE_TIME_PASSWORD) {
+        const { method, data } = verificationCode;
+        const emailOtp = method && typeof method === "object" && "email" in method;
+        const mfa = data && typeof data === "object" && "is_new_user" in data;
+        if (options.lookupByNonce ? !emailOtp : !mfa) {
           throw new KnownErrors.VerificationCodeNotFound();
         }
-        throw error;
       }
       const expired = verificationCode.expiresAt < new Date();
       if ((expired || verificationCode.usedAt) && verificationCode.code !== code) {
@@ -262,6 +259,17 @@ export function createVerificationCodeHandler<
         throw new KnownErrors.VerificationCodeMaxAttemptsReached;
       }
 
+      let validatedMethod: Method;
+      let validatedData: Data;
+      try {
+        validatedMethod = await options.method.validate(verificationCode.method, { strict: true });
+        validatedData = await options.data.validate(verificationCode.data, { strict: true });
+      } catch (error) {
+        if (options.type === VerificationCodeType.ONE_TIME_PASSWORD && error instanceof yup.ValidationError) {
+          throw new KnownErrors.VerificationCodeNotFound();
+        }
+        throw error;
+      }
       await options.limitAttempt?.(auth.tenancy, validatedMethod, validatedData);
       const attempt = await globalPrismaClient.verificationCode.updateMany({
         where: {

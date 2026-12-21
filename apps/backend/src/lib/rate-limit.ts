@@ -1,47 +1,62 @@
 import { Prisma } from "@/generated/prisma/client";
-import { globalPrismaClient } from "@/prisma-client";
-import { captureError, HexclaveAssertionError, throwErr } from "@hexclave/shared/dist/utils/errors";
+import { globalPrismaClient, retryTransaction } from "@/prisma-client";
+import { captureError, HexclaveAssertionError } from "@hexclave/shared/dist/utils/errors";
 
-// Keep the original physical table name so existing buckets survive rollout.
+// Auth uses the existing bucket table at millisecond resolution. Only admitted
+// attempts occupy space, and simultaneous admissions share a row.
 export async function consumeRateLimit(options: {
-  keyHash: string,
+  keyHashes: string[],
   operation: string,
   windowMs: number,
   limit: number,
   now?: Date,
 }): Promise<boolean> {
-  const now = options.now ?? new Date();
-  const windowStart = new Date(Math.floor(now.getTime() / options.windowMs) * options.windowMs);
-  const expiresAt = new Date(windowStart.getTime() + options.windowMs * 2);
-  const rows = await globalPrismaClient.$queryRaw<Array<{ attempts: number }>>(Prisma.sql`
-    INSERT INTO "TvDisplayPairingRateLimitBucket" (
-      "keyHash", "operation", "windowStart", "attempts", "expiresAt"
-    ) VALUES (
-      ${options.keyHash}, ${options.operation}, ${windowStart}, 1, ${expiresAt}
-    )
-    ON CONFLICT ("keyHash", "operation", "windowStart")
-    DO UPDATE SET "attempts" = "TvDisplayPairingRateLimitBucket"."attempts" + 1
-    RETURNING "attempts"
-  `);
-  const attempts = rows.at(0)?.attempts ?? throwErr("Rate-limit upsert returned no bucket.");
-  // Run bounded cleanup only on bucket creation, never for repeated guesses.
-  if (attempts !== 1) return attempts <= options.limit;
-  try {
-    await globalPrismaClient.$executeRaw`
-      DELETE FROM "TvDisplayPairingRateLimitBucket"
-      WHERE ("keyHash", "operation", "windowStart") IN (
-        SELECT "keyHash", "operation", "windowStart"
-        FROM "TvDisplayPairingRateLimitBucket"
-        WHERE "expiresAt" < ${now}
-        ORDER BY "expiresAt"
-        LIMIT 100
+  const keys = [...new Set(options.keyHashes)].sort();
+  const admitted = await retryTransaction(globalPrismaClient, async tx => {
+    // Lock aliases in a consistent order. The next statement must see the
+    // previous holder's commit, including when both requests found no rows.
+    await tx.$executeRaw`SET TRANSACTION ISOLATION LEVEL READ COMMITTED`;
+    for (const key of keys) {
+      await tx.$executeRaw`
+        SELECT pg_advisory_xact_lock(hashtextextended(${`auth:${options.operation}:${key}`}, 0))
+      `;
+    }
+    const now = options.now
+      ? Prisma.sql`${options.now}::timestamptz AT TIME ZONE 'UTC'`
+      : Prisma.sql`statement_timestamp() AT TIME ZONE 'UTC'`;
+    const written = await tx.$executeRaw`
+      WITH stamp AS (SELECT date_trunc('milliseconds', ${now}) AS t),
+           subjects AS (SELECT unnest(ARRAY[${Prisma.join(keys)}]::text[]) AS key)
+      INSERT INTO "TvDisplayPairingRateLimitBucket" ("keyHash", "operation", "windowStart", "attempts", "expiresAt")
+      SELECT key, ${options.operation}, t, 1, t + ${options.windowMs} * interval '1 millisecond'
+      FROM subjects CROSS JOIN stamp
+      WHERE NOT EXISTS (
+        SELECT 1 FROM "TvDisplayPairingRateLimitBucket"
+        WHERE "keyHash" IN (SELECT key FROM subjects) AND "operation" = ${options.operation}
+          AND "expiresAt" > t
+        GROUP BY "keyHash" HAVING SUM("attempts") >= ${options.limit}
       )
+      ON CONFLICT ("keyHash", "operation", "windowStart")
+      DO UPDATE SET "attempts" = "TvDisplayPairingRateLimitBucket"."attempts" + 1
     `;
-  } catch (cause) {
-    captureError("rate-limit-cleanup-failed", new HexclaveAssertionError(
-      "Opportunistic rate-limit bucket cleanup failed.",
-      { cause },
-    ));
+    return written === keys.length;
+  });
+
+  // Bound cleanup work and keep it outside the admission transaction.
+  if (admitted && Math.random() < 0.05) {
+    try {
+      await globalPrismaClient.$executeRaw`
+        DELETE FROM "TvDisplayPairingRateLimitBucket"
+        WHERE ("keyHash", "operation", "windowStart") IN (
+          SELECT "keyHash", "operation", "windowStart"
+          FROM "TvDisplayPairingRateLimitBucket"
+          WHERE "expiresAt" < (statement_timestamp() AT TIME ZONE 'UTC')
+          ORDER BY "expiresAt" LIMIT 100 FOR UPDATE SKIP LOCKED
+        )
+      `;
+    } catch (cause) {
+      captureError("rate-limit-cleanup-failed", new HexclaveAssertionError("Rate-limit bucket cleanup failed.", { cause }));
+    }
   }
-  return attempts <= options.limit;
+  return admitted;
 }

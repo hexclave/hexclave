@@ -435,4 +435,4 @@ it("shares the OTP budget across resends and check-code without revealing a corr
   const limited = { status: 429, body: { code: "AUTH_RATE_LIMIT_EXCEEDED" } };
   expect(await submit(`!!!!!!${nonce}`, true)).toMatchObject(limited);
   expect(await submit(correct, false)).toMatchObject(limited);
-}, { retry: 1 }); // Requests may straddle a ten-minute window boundary.
+});

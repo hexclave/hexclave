@@ -184,4 +184,4 @@ it("shares the password budget between sign-in and old-password confirmation", a
   const limited = { status: 429, body: { code: "AUTH_RATE_LIMIT_EXCEEDED" } };
   expect(await update(password)).toMatchObject(limited);
   expect(await signIn(password)).toMatchObject(limited);
-}, { retry: 1 }); // Requests may straddle a ten-minute window boundary.
+});

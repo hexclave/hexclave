@@ -171,4 +171,4 @@ it("does not reset the TOTP budget when a new challenge is issued", async ({ exp
   expect(await verify(fresh, generateTOTP(totpSecret, 30, 6))).toMatchObject({
     status: 429, body: { code: "AUTH_RATE_LIMIT_EXCEEDED" },
   });
-}, { retry: 1 }); // Requests may straddle a ten-minute window boundary.
+});

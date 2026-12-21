@@ -3,13 +3,15 @@ import { expect, it } from "vitest";
 import { limitAuthAttempts } from "./auth-rate-limit";
 import { consumeRateLimit } from "./rate-limit";
 
-it("admits only the allowed concurrent attempts and reopens in the next window", async () => {
+it("counts concurrent attempts across clock boundaries until they age out", async () => {
   const options = {
-    keyHash: randomUUID(), operation: "test", limit: 5, windowMs: 60_000,
-    now: new Date(Math.floor(Date.now() / 60_000) * 60_000),
+    keyHashes: [randomUUID()], operation: "test", limit: 5, windowMs: 60_000,
+    now: new Date(Math.floor(Date.now() / 60_000) * 60_000 + 59_999),
   };
   const results = await Promise.all(Array.from({ length: 15 }, () => consumeRateLimit(options)));
   expect(results.filter(Boolean)).toHaveLength(5);
+  expect(await consumeRateLimit({ ...options, now: new Date(+options.now + 1) })).toBe(false);
+  expect(await consumeRateLimit({ ...options, now: new Date(+options.now + 59_999) })).toBe(false);
   expect(await consumeRateLimit({ ...options, now: new Date(+options.now + 60_000) })).toBe(true);
 });
 
@@ -40,4 +42,19 @@ it("keeps the email budget through signup and shares the user budget across addr
   await expect(limitAuthAttempts(tenant, "otp-send", { email: "third@example.com", userId })).rejects.toMatchObject(limited);
   await limitAuthAttempts(tenant, "otp-send", { userId: randomUUID() });
   await limitAuthAttempts(randomUUID(), "otp-send", { userId });
+});
+
+it("releases only the attempts that have aged out and charges aliases together", async () => {
+  const email = randomUUID();
+  const user = randomUUID();
+  const start = Date.now();
+  const attempt = (offset: number, ...keyHashes: string[]) => consumeRateLimit({
+    keyHashes, operation: "test", limit: 2, windowMs: 60_000, now: new Date(start + offset),
+  });
+  expect(await attempt(0, user)).toBe(true);
+  expect(await attempt(30_000, user)).toBe(true);
+  expect(await attempt(31_000, email, user)).toBe(false);
+  expect(await attempt(60_000, email, user)).toBe(true);
+  expect(await attempt(60_001, user)).toBe(false);
+  expect(await attempt(60_001, email)).toBe(true);
 });
