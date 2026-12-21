@@ -101,6 +101,13 @@ import.meta.vitest?.describe("getGoogleGrantedScopes(...)", () => {
     })).toEqual([userinfoEmail]);
   });
 
+  test("keeps requested sign-in scopes but not a declined scope after a refresh without a scope", ({ expect }) => {
+    expect(getGoogleGrantedScopes({
+      reportedScope: `${userinfoEmail} openid ${userinfoProfile}`,
+      requestedScopes: [userinfoEmail, userinfoProfile, "email", "profile", calendar],
+    })).toEqual([userinfoEmail, "openid", userinfoProfile, "email", "profile"]);
+  });
+
   test("does not keep a declinable scope that Google did not report", ({ expect }) => {
     expect(getGoogleGrantedScopes({
       reportedScope: `${userinfoEmail} ${userinfoProfile}`,

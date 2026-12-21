@@ -160,6 +160,7 @@ export async function retrieveOrRefreshAccessToken(options: {
   for (const token of filteredRefreshTokens) {
     const tokenSetResult = await providerInstance.getAccessToken({
       refreshToken: token.refreshToken,
+      scopesGrantedToRefreshToken: token.scopes,
       scope,
     });
 

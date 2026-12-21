@@ -293,6 +293,12 @@ export function resolveOAuthAccessTokenExpiredAt(options: {
   return dateFromMillis(options.nowMillis + 3600 * 1000, "generic fallback");
 }
 
+// If the caller doesn't request a scope, the spec says the refresh returns every scope the refresh token was granted (RFC 6749 §6).
+export function getScopesRequestedByRefresh(options: { scope?: string | undefined, scopesGrantedToRefreshToken: string[] }): string[] {
+  const explicitlyRequestedScopes = extractScopes(options.scope ?? "");
+  return explicitlyRequestedScopes.length > 0 ? explicitlyRequestedScopes : options.scopesGrantedToRefreshToken;
+}
+
 function processTokenSet(providerName: string, tokenSet: OIDCTokenSet, grantedScopes: string[] | undefined, defaultAccessTokenExpiresInMillis?: DefaultAccessTokenExpiresInMillis): TokenSet {
   if (!tokenSet.access_token) {
     throw new HexclaveAssertionError(`No access token received from ${providerName}.`, { tokenSet, providerName });
@@ -571,6 +577,7 @@ export abstract class OAuthBaseProvider {
    */
   async getAccessToken(options: {
     refreshToken: string,
+    scopesGrantedToRefreshToken: string[],
     scope?: string,
   }): Promise<Result<TokenSet, OAuthAccessTokenRefreshError>> {
     let sawAmbiguousRefreshAttempt = false;
@@ -581,7 +588,7 @@ export abstract class OAuthBaseProvider {
         const tokenSet = await this.oauthClient.refresh(options.refreshToken, { exchangeBody: { scope: options.scope } });
         return Result.ok(processTokenSet(this.constructor.name, tokenSet, this.parseGrantedScopes({
           reportedScope: tokenSet.scope,
-          requestedScopes: extractScopes(options.scope ?? ""),
+          requestedScopes: getScopesRequestedByRefresh(options),
         }), this.defaultAccessTokenExpiresInMillis));
       } catch (error) {
         refreshErrorCauses.push(error);
