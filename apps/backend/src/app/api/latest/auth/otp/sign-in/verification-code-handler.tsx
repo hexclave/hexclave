@@ -16,7 +16,7 @@ import { emailSchema, signInResponseSchema, yupNumber, yupObject, yupString } fr
 import { usersCrudHandlers } from "../../../users/crud";
 import { createMfaRequiredError } from "../../mfa/sign-in/verification-code-handler";
 
-export async function ensureUserForEmailAllowsOtp(tenancy: Tenancy, email: string): Promise<UsersCrud["Admin"]["Read"] | null> {
+export async function ensureUserForEmailAllowsOtp(tenancy: Tenancy, email: string, expectedOwner?: { userId: string | undefined }): Promise<UsersCrud["Admin"]["Read"] | null> {
   const prisma = await getPrismaClientForTenancy(tenancy);
   const contactChannel = await getAuthContactChannelWithEmailNormalization(
     prisma,
@@ -27,6 +27,9 @@ export async function ensureUserForEmailAllowsOtp(tenancy: Tenancy, email: strin
     }
   );
 
+  if (expectedOwner && contactChannel?.projectUser.projectUserId !== expectedOwner.userId) {
+    throw new KnownErrors.VerificationCodeNotFound();
+  }
   if (contactChannel) {
     const otpAuthMethod = contactChannel.projectUser.authMethods.find((m) => m.otpAuthMethod)?.otpAuthMethod;
 
@@ -89,7 +92,17 @@ export const signInVerificationCodeHandler = createVerificationCodeHandler({
   complianceSignInAttempt: true,
   lookupByNonce: true,
   async limitAttempt(tenancy, method) {
-    await limitAuthAttempts(tenancy.id, "otp-verify", { email: method.email, userId: method.user_id });
+    // Signup codes can acquire an owner after issuance. Never transfer an
+    // existing account's code to a new owner or charge the wrong account.
+    const channel = await getAuthContactChannelWithEmailNormalization(await getPrismaClientForTenancy(tenancy), {
+      tenancyId: tenancy.id, type: "EMAIL", value: method.email,
+    });
+    const userId = channel?.projectUser.projectUserId;
+    if (method.user_id !== undefined && method.user_id !== userId) {
+      throw new KnownErrors.VerificationCodeNotFound();
+    }
+    await limitAuthAttempts(tenancy.id, "otp-verify", { email: method.email, userId });
+    return { ...method, user_id: userId };
   },
   response: yupObject({
     statusCode: yupNumber().oneOf([200]).defined(),
@@ -114,8 +127,8 @@ export const signInVerificationCodeHandler = createVerificationCodeHandler({
       nonce: codeObj.code.slice(6),
     };
   },
-  async handler(tenancy, { email }, data, requestBody, currentUser, apiUrl) {
-    let user = await ensureUserForEmailAllowsOtp(tenancy, email);
+  async handler(tenancy, { email, user_id }, data, requestBody, currentUser, apiUrl) {
+    let user = await ensureUserForEmailAllowsOtp(tenancy, email, { userId: user_id });
     let isNewUser = false;
 
     if (!user) {

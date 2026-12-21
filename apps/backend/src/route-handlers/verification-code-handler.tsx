@@ -119,7 +119,7 @@ export function createVerificationCodeHandler<
   response: yup.Schema<Response>,
   complianceSignInAttempt?: boolean,
   lookupByNonce?: boolean,
-  limitAttempt?(tenancy: Tenancy, method: Method, data: Data): Promise<void>,
+  limitAttempt?(tenancy: Tenancy, method: Method, data: Data): Promise<Method>,
   send?(
     codeObject: CodeObject<Data, Method, string | URL>,
     createOptions: CreateCodeOptions<Data, Method, string | URL>,
@@ -270,7 +270,9 @@ export function createVerificationCodeHandler<
         }
         throw error;
       }
-      await options.limitAttempt?.(auth.tenancy, validatedMethod, validatedData);
+      if (options.limitAttempt) {
+        validatedMethod = await options.limitAttempt(auth.tenancy, validatedMethod, validatedData);
+      }
       const attempt = await globalPrismaClient.verificationCode.updateMany({
         where: {
           projectId: auth.project.id,

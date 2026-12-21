@@ -39,7 +39,12 @@ function OTP(props: {
           }
         })
         .catch(e => {
-          setError(KnownErrors.AuthRateLimitExceeded.isInstance(e) ? e.humanReadableMessage : t("Verification failed"));
+          if (KnownErrors.AuthRateLimitExceeded.isInstance(e)) {
+            setError(t("Too many attempts. Please try again in 10 minutes."));
+          } else {
+            console.error("Verification failed", e);
+            setError(t("Verification failed"));
+          }
         })
         .finally(() => {
           setSubmitting(false);
@@ -104,7 +109,7 @@ export function MagicLinkSignIn() {
       }
     } catch (e) {
       if (KnownErrors.AuthRateLimitExceeded.isInstance(e)) {
-        setError('email', { type: 'manual', message: e.humanReadableMessage });
+        setError('email', { type: 'manual', message: t("Too many attempts. Please try again in 10 minutes.") });
       } else if (KnownErrors.SignUpNotEnabled.isInstance(e)) {
         setError('email', { type: 'manual', message: t('New account registration is not allowed') });
       } else {

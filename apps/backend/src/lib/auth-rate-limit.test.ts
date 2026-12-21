@@ -58,3 +58,13 @@ it("releases only the attempts that have aged out and charges aliases together",
   expect(await attempt(60_001, user)).toBe(false);
   expect(await attempt(60_001, email)).toBe(true);
 });
+
+it("limits password changes independently of public sign-in", async () => {
+  const tenant = randomUUID();
+  const subject = { userId: randomUUID() };
+  for (let i = 0; i < 20; i++) {
+    await limitAuthAttempts(tenant, "password-update", subject);
+  }
+  await expect(limitAuthAttempts(tenant, "password-update", subject)).rejects.toMatchObject({ statusCode: 429 });
+  await limitAuthAttempts(tenant, "password", subject);
+});

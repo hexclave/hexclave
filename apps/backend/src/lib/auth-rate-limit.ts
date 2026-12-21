@@ -9,6 +9,7 @@ const limits = {
   "otp-verify": 20,
   "totp-verify": 10,
   password: 20,
+  "password-update": 20,
 };
 
 // Charge before checking a secret, outside any transaction that may roll back.

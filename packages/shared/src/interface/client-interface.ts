@@ -846,6 +846,11 @@ export class HexclaveClientInterface {
         throw new HexclaveAssertionError("Mismatch between x-hexclave-known-error/x-stack-known-error header and error code in body; the server's response is invalid");
       }
       const error = KnownError.fromJson(errorJson);
+      // The server wraps this refusal for SDKs predating the new error code.
+      if (res.status === 429 && KnownErrors.UnsupportedError.isInstance(error)
+        && error.constructorArgs[0] === KnownErrors.AuthRateLimitExceeded.errorCode) {
+        return Result.error(new KnownErrors.AuthRateLimitExceeded());
+      }
       return Result.error(error);
     }
 

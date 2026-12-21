@@ -42,7 +42,7 @@ export const POST = createSmartRouteHandler({
       throw passwordError;
     }
 
-    await limitAuthAttempts(tenancy.id, "password", { userId: user.id });
+    await limitAuthAttempts(tenancy.id, "password-update", { userId: user.id });
     const prisma = await getPrismaClientForTenancy(tenancy);
     await retryTransaction(prisma, async (tx) => {
       const authMethods = await tx.passwordAuthMethod.findMany({

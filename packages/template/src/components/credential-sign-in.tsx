@@ -41,7 +41,7 @@ export function CredentialSignIn() {
       }
     } catch (error) {
       if (!KnownErrors.AuthRateLimitExceeded.isInstance(error)) throw error;
-      setError('email', { type: 'manual', message: error.humanReadableMessage });
+      setError('email', { type: 'manual', message: t("Too many attempts. Please try again in 10 minutes.") });
     } finally {
       setLoading(false);
     }

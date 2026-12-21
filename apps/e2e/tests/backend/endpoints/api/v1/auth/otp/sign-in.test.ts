@@ -436,3 +436,25 @@ it("shares the OTP budget across resends and check-code without revealing a corr
   expect(await submit(`!!!!!!${nonce}`, true)).toMatchObject(limited);
   expect(await submit(correct, false)).toMatchObject(limited);
 });
+
+it("rejects an outstanding code when the email moves to a different account", async ({ expect }) => {
+  const createOwner = () => niceBackendFetch("/api/v1/users", {
+    accessType: "server", method: "POST",
+    body: {
+      primary_email: backendContext.value.mailbox.emailAddress,
+      primary_email_auth_enabled: true,
+      primary_email_verified: true,
+    },
+  });
+  const owner = await createOwner();
+  expect(owner.status).toBe(201);
+  const { sendSignInCodeResponse } = await Auth.Otp.sendSignInCode();
+  const code = await Auth.Otp.getSignInCodeFromMailbox(sendSignInCodeResponse.body.nonce);
+  const deleted = await niceBackendFetch(`/api/v1/users/${owner.body.id}`, { accessType: "server", method: "DELETE" });
+  expect(deleted.status).toBe(200);
+  expect((await createOwner()).status).toBe(201);
+  const result = await niceBackendFetch("/api/v1/auth/otp/sign-in", {
+    accessType: "client", method: "POST", body: { code },
+  });
+  expect(result.body.code).toBe("VERIFICATION_CODE_NOT_FOUND");
+});

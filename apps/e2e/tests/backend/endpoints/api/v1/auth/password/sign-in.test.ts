@@ -1,4 +1,4 @@
-import { it } from "../../../../../../helpers";
+import { STACK_BACKEND_BASE_URL, it, niceFetch } from "../../../../../../helpers";
 import { Auth, backendContext, niceBackendFetch } from "../../../../../backend-helpers";
 
 it("should allow signing in to existing accounts", async ({ expect }) => {
@@ -168,7 +168,7 @@ it("should return a schema error for empty e-mail address", async ({ expect }) =
   `);
 });
 
-it("shares the password budget between sign-in and old-password confirmation", async ({ expect }) => {
+it("allows authenticated password changes when public sign-in is limited", async ({ expect }) => {
   const { password } = await Auth.Password.signUpWithEmail();
   const email = backendContext.value.mailbox.emailAddress;
   const signIn = (guess: string) => niceBackendFetch("/api/v1/auth/password/sign-in", {
@@ -178,10 +178,27 @@ it("shares the password budget between sign-in and old-password confirmation", a
     method: "POST", accessType: "client", body: { old_password: guess, new_password: "new-password" },
   });
   expect((await update("incorrect-password")).body.code).toBe("PASSWORD_CONFIRMATION_MISMATCH");
-  for (let i = 0; i < 19; i++) {
+  for (let i = 0; i < 20; i++) {
     expect((await signIn("incorrect-password")).body.code).toBe("EMAIL_PASSWORD_MISMATCH");
   }
   const limited = { status: 429, body: { code: "AUTH_RATE_LIMIT_EXCEEDED" } };
-  expect(await update(password)).toMatchObject(limited);
   expect(await signIn(password)).toMatchObject(limited);
+  // niceBackendFetch expects a literal 4xx, while the SDK requests status overrides.
+  const keys = backendContext.value.projectKeys;
+  if (keys === "no-project" || !keys.publishableClientKey) throw new Error("Missing test project key");
+  const legacy = await niceFetch(new URL("/api/v1/auth/password/sign-in", STACK_BACKEND_BASE_URL), {
+    method: "POST", body: JSON.stringify({ email, password }),
+    headers: {
+      "content-type": "application/json",
+      "x-stack-access-type": "client",
+      "x-stack-project-id": keys.projectId,
+      "x-stack-publishable-client-key": keys.publishableClientKey,
+      "x-stack-client-version": "js @hexclave/js@1.0.141",
+      "x-stack-override-error-status": "true",
+    },
+  });
+  expect(legacy.status).toBe(200);
+  expect(legacy.headers.get("x-stack-actual-status")).toBe("429");
+  expect(legacy.body).toMatchObject({ code: "UNSUPPORTED_ERROR", details: { originalErrorCode: "AUTH_RATE_LIMIT_EXCEEDED" } });
+  expect((await update(password)).status).toBe(200);
 });
