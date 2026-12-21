@@ -2,7 +2,7 @@ import { KnownErrors } from "@hexclave/shared";
 import { HexclaveAssertionError, StatusError, captureError } from "@hexclave/shared/dist/utils/errors";
 import { wait } from "@hexclave/shared/dist/utils/promises";
 import { Result } from "@hexclave/shared/dist/utils/results";
-import { mergeScopeStrings } from "@hexclave/shared/dist/utils/strings";
+import { extractScopes, mergeScopeStrings } from "@hexclave/shared/dist/utils/strings";
 import { CallbackParamsType, Client, Issuer, TokenSet as OIDCTokenSet, custom, generators } from "openid-client";
 import { assertSafeOAuthUrl, safeOAuthDnsLookup } from "@/lib/ssrf-protection/oauth";
 import { OAuthUserInfo } from "../utils";
@@ -41,6 +41,7 @@ export type TokenSet = {
   refreshToken?: string,
   accessTokenExpiredAt: Date | null,
   idToken?: string,
+  grantedScopes?: string[],
 };
 
 function getStringProperty(obj: unknown, key: string): string | undefined {
@@ -292,7 +293,7 @@ export function resolveOAuthAccessTokenExpiredAt(options: {
   return dateFromMillis(options.nowMillis + 3600 * 1000, "generic fallback");
 }
 
-function processTokenSet(providerName: string, tokenSet: OIDCTokenSet, defaultAccessTokenExpiresInMillis?: DefaultAccessTokenExpiresInMillis): TokenSet {
+function processTokenSet(providerName: string, tokenSet: OIDCTokenSet, grantedScopes: string[] | undefined, defaultAccessTokenExpiresInMillis?: DefaultAccessTokenExpiresInMillis): TokenSet {
   if (!tokenSet.access_token) {
     throw new HexclaveAssertionError(`No access token received from ${providerName}.`, { tokenSet, providerName });
   }
@@ -311,6 +312,7 @@ function processTokenSet(providerName: string, tokenSet: OIDCTokenSet, defaultAc
     idToken: tokenSet.id_token,
     accessToken: tokenSet.access_token,
     refreshToken: tokenSet.refresh_token,
+    grantedScopes,
     accessTokenExpiredAt: resolveOAuthAccessTokenExpiredAt({
       expiresInSeconds: tokenSet.expires_in,
       expiresAtSeconds: tokenSet.expires_at,
@@ -522,7 +524,10 @@ export abstract class OAuthBaseProvider {
       throw new HexclaveAssertionError(`Inner OAuth callback failed due to error: ${tokenSet.error}, ${tokenSet.error_description}`, { params, tokenSet });
     }
     const idTokenSubject = this.openid && tokenSet.id_token ? tokenSet.claims().sub : undefined;
-    const processedTokenSet = processTokenSet(this.constructor.name, tokenSet, this.defaultAccessTokenExpiresInMillis);
+    const processedTokenSet = processTokenSet(this.constructor.name, tokenSet, this.parseGrantedScopes({
+      reportedScope: tokenSet.scope,
+      requestedScopes: extractScopes(mergeScopeStrings(this.scope, options.extraScope ?? "")),
+    }), this.defaultAccessTokenExpiresInMillis);
 
     const userInfoResult = await Result.retry(async () => {
       try {
@@ -574,7 +579,10 @@ export abstract class OAuthBaseProvider {
     for (let attemptIndex = 0; attemptIndex < OAUTH_ACCESS_TOKEN_REFRESH_TOTAL_ATTEMPTS; attemptIndex++) {
       try {
         const tokenSet = await this.oauthClient.refresh(options.refreshToken, { exchangeBody: { scope: options.scope } });
-        return Result.ok(processTokenSet(this.constructor.name, tokenSet, this.defaultAccessTokenExpiresInMillis));
+        return Result.ok(processTokenSet(this.constructor.name, tokenSet, this.parseGrantedScopes({
+          reportedScope: tokenSet.scope,
+          requestedScopes: extractScopes(options.scope ?? ""),
+        }), this.defaultAccessTokenExpiresInMillis));
       } catch (error) {
         refreshErrorCauses.push(error);
         const refreshError = getOAuthAccessTokenRefreshError(error, {
@@ -594,6 +602,10 @@ export abstract class OAuthBaseProvider {
     }
 
     throw new HexclaveAssertionError("OAuth access token refresh finished without a result. This should never happen because the refresh loop either returns a result or throws.");
+  }
+
+  protected parseGrantedScopes(options: { reportedScope: string | undefined, requestedScopes: string[] }): string[] | undefined {
+    return undefined;
   }
 
   // If the token can be revoked before it expires, override this method to make an API call to the provider to check if the token is valid

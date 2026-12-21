@@ -236,7 +236,7 @@ export async function retrieveOrRefreshAccessToken(options: {
           tenancyId,
           accessToken: tokenSet.accessToken,
           oauthAccountId: token.oauthAccountId,
-          scopes: token.scopes,
+          scopes: tokenSet.grantedScopes ?? token.scopes,
           expiresAt: tokenSet.accessTokenExpiredAt,
         },
       });
