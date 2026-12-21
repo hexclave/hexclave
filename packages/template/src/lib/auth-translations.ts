@@ -28,9 +28,10 @@ for (const message of warnings["en-US"]) {
 
 export function getTranslations(lang: Locale = "en-US") {
   const translations = new Map<string, string>(quetzalLocales.get(lang));
+  const localized = quetzalLocales.has(lang) ? warnings[lang] : warnings["en-US"];
   warnings["en-US"].forEach((message, index) => {
     const key = translationKeys.get(message) ?? message;
-    if (!translations.has(key)) translations.set(key, (warnings[lang] ?? warnings["en-US"])[index]);
+    if (!translations.has(key)) translations.set(key, localized[index]);
   });
   return translations;
 }
