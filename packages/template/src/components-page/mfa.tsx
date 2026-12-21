@@ -83,7 +83,9 @@ function MfaForm({ onSuccess, onCancel }: {
             }
           })
           .catch((e) => {
-            if (e instanceof KnownErrors.InvalidTotpCode) {
+            if (KnownErrors.AuthRateLimitExceeded.isInstance(e)) {
+              setError(e.humanReadableMessage);
+            } else if (e instanceof KnownErrors.InvalidTotpCode) {
               setError(t("Invalid TOTP code"));
             } else {
               setError(t("Verification failed"));

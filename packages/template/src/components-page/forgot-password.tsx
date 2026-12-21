@@ -1,5 +1,6 @@
 'use client';
 
+import { KnownErrors } from "@hexclave/shared";
 import { yupResolver } from "@hookform/resolvers/yup";
 import { strictEmailSchema, yupObject } from "@hexclave/shared/dist/schema-fields";
 import { runAsynchronouslyWithAlert } from "@hexclave/shared/dist/utils/promises";
@@ -21,7 +22,7 @@ export function ForgotPasswordForm({ onSent }: { onSent?: () => void }) {
     email: strictEmailSchema(t("Please enter a valid email")).defined().nonEmpty(t("Please enter your email"))
   });
 
-  const { register, handleSubmit, formState: { errors }, clearErrors } = useForm({
+  const { register, handleSubmit, setError, formState: { errors }, clearErrors } = useForm({
     resolver: yupResolver(schema)
   });
   const hexclaveApp = useStackApp();
@@ -32,7 +33,10 @@ export function ForgotPasswordForm({ onSent }: { onSent?: () => void }) {
     try {
       const { email } = data;
       await hexclaveApp.sendForgotPasswordEmail(email);
-    onSent?.();
+      onSent?.();
+    } catch (error) {
+      if (!KnownErrors.AuthRateLimitExceeded.isInstance(error)) throw error;
+      setError('email', { type: 'manual', message: error.humanReadableMessage });
     } finally {
       setLoading(false);
     }

@@ -14,11 +14,16 @@ export async function GET(request: Request) {
   const verificationCode = await globalPrismaClient.verificationCode.findFirst({
     where: {
       code: codeLower,
+      method: { equals: {} },
       type: VerificationCodeType.ONE_TIME_PASSWORD,
     },
   });
 
-  if (!verificationCode) throw new KnownErrors.VerificationCodeNotFound();
+  const data = verificationCode?.data;
+  if (!verificationCode || !data || typeof data !== "object" || Array.isArray(data)
+    || typeof data.user_id !== "string" || typeof data.notification_category_id !== "string") {
+    throw new KnownErrors.VerificationCodeNotFound();
+  }
   if (verificationCode.expiresAt < new Date()) throw new KnownErrors.VerificationCodeExpired();
   if (verificationCode.usedAt) {
     return new Response('<p>You have already unsubscribed from this notification group</p>', {
@@ -26,7 +31,7 @@ export async function GET(request: Request) {
       headers: { 'Content-Type': 'text/html' },
     });
   }
-  const { user_id, notification_category_id } = verificationCode.data as { user_id: string, notification_category_id: string };
+  const { user_id, notification_category_id } = data;
 
   await globalPrismaClient.verificationCode.update({
     where: {

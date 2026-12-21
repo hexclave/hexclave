@@ -1,3 +1,4 @@
+import { consumeRateLimit } from "@/lib/rate-limit";
 import { Prisma } from "@/generated/prisma/client";
 import { getTenancy, type Tenancy } from "@/lib/tenancies";
 import { globalPrismaClient, retryTransaction } from "@/prisma-client";
@@ -197,40 +198,7 @@ export async function consumeTvDisplayPairingRateLimit(options: {
   limit: number,
   now?: Date,
 }): Promise<boolean> {
-  const now = options.now ?? new Date();
-  const windowStart = new Date(Math.floor(now.getTime() / options.windowMs) * options.windowMs);
-  const expiresAt = new Date(windowStart.getTime() + options.windowMs * 2);
-  const rows = await globalPrismaClient.$queryRaw<Array<{ attempts: number }>>(Prisma.sql`
-    INSERT INTO "TvDisplayPairingRateLimitBucket" (
-      "keyHash", "operation", "windowStart", "attempts", "expiresAt"
-    ) VALUES (
-      ${secretHash("rate-limit", options.identity)}, ${options.operation}, ${windowStart}, 1, ${expiresAt}
-    )
-    ON CONFLICT ("keyHash", "operation", "windowStart")
-    DO UPDATE SET "attempts" = "TvDisplayPairingRateLimitBucket"."attempts" + 1
-    RETURNING "attempts"
-  `);
-  // Pairing traffic is rare, so bounded opportunistic cleanup avoids adding a
-  // permanent scheduler solely for ephemeral security buckets. It is hygiene,
-  // not part of the security decision, so it must not invalidate this increment.
-  try {
-    await globalPrismaClient.$executeRaw`
-      DELETE FROM "TvDisplayPairingRateLimitBucket"
-      WHERE ("keyHash", "operation", "windowStart") IN (
-        SELECT "keyHash", "operation", "windowStart"
-        FROM "TvDisplayPairingRateLimitBucket"
-        WHERE "expiresAt" < ${now}
-        ORDER BY "expiresAt"
-        LIMIT 100
-      )
-    `;
-  } catch (cause) {
-    captureError("tv-display-rate-limit-cleanup-failed", new HexclaveAssertionError(
-      "Opportunistic TV display rate-limit bucket cleanup failed.",
-      { cause },
-    ));
-  }
-  return (rows.at(0) ?? throwErr("TV display rate-limit upsert returned no bucket.")).attempts <= options.limit;
+  return await consumeRateLimit({ ...options, keyHash: secretHash("rate-limit", options.identity) });
 }
 
 export async function refundTvDisplayPairingRateLimit(options: {

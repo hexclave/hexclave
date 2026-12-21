@@ -1,3 +1,4 @@
+import { limitAuthAttempts } from "@/lib/auth-rate-limit";
 import { getRequestContextAndBotChallengeAssessment, botChallengeFlowRequestSchemaFields } from "@/lib/turnstile";
 import { serializeStoredSignUpRequestContext } from "@/lib/sign-up-context";
 import { createSmartRouteHandler } from "@/route-handlers/smart-route-handler";
@@ -38,15 +39,16 @@ export const POST = createSmartRouteHandler({
       throw new StatusError(StatusError.Forbidden, "OTP sign-in is not enabled for this project");
     }
 
-    await ensureUserForEmailAllowsOtp(tenancy, email);
+    const user = await ensureUserForEmailAllowsOtp(tenancy, email);
 
     const { requestContext, turnstileAssessment } = await getRequestContextAndBotChallengeAssessment(botChallenge, "send_magic_link_email", tenancy);
 
+    await limitAuthAttempts(tenancy.id, "otp-send", user ? { userId: user.id } : { email });
     const { nonce } = await signInVerificationCodeHandler.sendCode(
       {
         tenancy,
         callbackUrl,
-        method: { email },
+        method: { email, ...(user && { user_id: user.id }) },
         data: {
           turnstile_result: turnstileAssessment.status,
           turnstile_visible_challenge_result: turnstileAssessment.visibleChallengeResult,

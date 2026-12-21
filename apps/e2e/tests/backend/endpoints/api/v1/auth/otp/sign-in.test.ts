@@ -416,3 +416,23 @@ it.todo("should not sign in if account's otpEnabled status has changed since sig
 it.todo("should not sign up for a new account if account was deleted after sign-in code was sent");
 
 it.todo("should verify primary e-mail");
+
+it("shares the OTP budget across resends and check-code without revealing a correct prefix", async ({ expect }) => {
+  const first = await Auth.Otp.sendSignInCode();
+  const second = await Auth.Otp.sendSignInCode();
+  const nonces = [first, second].map(result => result.sendSignInCodeResponse.body.nonce);
+  const submit = (code: string, check: boolean) => niceBackendFetch(
+    check ? "/api/v1/auth/otp/sign-in/check-code" : "/api/v1/auth/otp/sign-in",
+    { method: "POST", accessType: "client", body: { code } },
+  );
+  const guesses = await Promise.all(Array.from({ length: 20 }, (_, i) => submit(`!!!!!!${nonces[i % 2]}`, i % 2 === 0)));
+  for (const guess of guesses) {
+    expect(guess.body.code).toBe("VERIFICATION_CODE_NOT_FOUND");
+  }
+  const fresh = await Auth.Otp.sendSignInCode();
+  const nonce = fresh.sendSignInCodeResponse.body.nonce;
+  const correct = await Auth.Otp.getSignInCodeFromMailbox(nonce);
+  const limited = { status: 429, body: { code: "AUTH_RATE_LIMIT_EXCEEDED" } };
+  expect(await submit(`!!!!!!${nonce}`, true)).toMatchObject(limited);
+  expect(await submit(correct, false)).toMatchObject(limited);
+}, { retry: 1 }); // Requests may straddle a ten-minute window boundary.

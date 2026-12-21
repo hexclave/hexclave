@@ -1,3 +1,4 @@
+import { limitAuthAttempts } from "@/lib/auth-rate-limit";
 import { VerificationCodeType } from "@/generated/prisma/client";
 import { logSignInAttemptInBackground } from "@/lib/compliance-events";
 import { getAuthContactChannelWithEmailNormalization } from "@/lib/contact-channel";
@@ -83,8 +84,12 @@ export const signInVerificationCodeHandler = createVerificationCodeHandler({
   }),
   method: yupObject({
     email: emailSchema.defined(),
+    user_id: yupString().optional(),
   }),
   complianceSignInAttempt: true,
+  async limitOtpAttempt(tenancy, method) {
+    await limitAuthAttempts(tenancy.id, "otp-verify", method.user_id ? { userId: method.user_id } : { email: method.email });
+  },
   response: yupObject({
     statusCode: yupNumber().oneOf([200]).defined(),
     bodyType: yupString().oneOf(["json"]).defined(),

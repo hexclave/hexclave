@@ -995,3 +995,12 @@ describe("sendSessionReplayBatch encoding", () => {
     expect(init.body).toBe(payload);
   });
 });
+
+it("surfaces an auth limit without retrying the request on another API host", async () => {
+  const fetchMock = vi.fn(async () => createKnownErrorResponse(new KnownErrors.AuthRateLimitExceeded()));
+  vi.stubGlobal("fetch", fetchMock);
+  const iface = createClientInterface({ apiUrls: ["https://api.example.com", "https://fallback.example.com"] });
+  await expect(iface.sendMagicLinkEmail("user@example.com", "https://app.example.com/callback"))
+    .rejects.toBeInstanceOf(KnownErrors.AuthRateLimitExceeded);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});

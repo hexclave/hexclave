@@ -217,7 +217,7 @@ describe.sequential("independent TV display persistence", () => {
         now,
       })).resolves.toBe(true);
       expect(captureErrorMock).toHaveBeenCalledWith(
-        "tv-display-rate-limit-cleanup-failed",
+        "rate-limit-cleanup-failed",
         expect.any(HexclaveAssertionError),
       );
     } finally {

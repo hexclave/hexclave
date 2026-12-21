@@ -167,3 +167,21 @@ it("should return a schema error for empty e-mail address", async ({ expect }) =
     }
   `);
 });
+
+it("shares the password budget between sign-in and old-password confirmation", async ({ expect }) => {
+  const { password } = await Auth.Password.signUpWithEmail();
+  const email = backendContext.value.mailbox.emailAddress;
+  const signIn = (guess: string) => niceBackendFetch("/api/v1/auth/password/sign-in", {
+    method: "POST", accessType: "client", body: { email, password: guess },
+  });
+  const update = (guess: string) => niceBackendFetch("/api/v1/auth/password/update", {
+    method: "POST", accessType: "client", body: { old_password: guess, new_password: "new-password" },
+  });
+  expect((await update("incorrect-password")).body.code).toBe("PASSWORD_CONFIRMATION_MISMATCH");
+  for (let i = 0; i < 19; i++) {
+    expect((await signIn("incorrect-password")).body.code).toBe("EMAIL_PASSWORD_MISMATCH");
+  }
+  const limited = { status: 429, body: { code: "AUTH_RATE_LIMIT_EXCEEDED" } };
+  expect(await update(password)).toMatchObject(limited);
+  expect(await signIn(password)).toMatchObject(limited);
+}, { retry: 1 }); // Requests may straddle a ten-minute window boundary.

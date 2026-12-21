@@ -38,7 +38,9 @@ function OTP(props: {
             }
           }
         })
-        .catch(e => console.error(e))
+        .catch(e => {
+          setError(KnownErrors.AuthRateLimitExceeded.isInstance(e) ? e.humanReadableMessage : t("Verification failed"));
+        })
         .finally(() => {
           setSubmitting(false);
           setOtp('');
@@ -101,7 +103,9 @@ export function MagicLinkSignIn() {
         setNonce(result.data.nonce);
       }
     } catch (e) {
-      if (KnownErrors.SignUpNotEnabled.isInstance(e)) {
+      if (KnownErrors.AuthRateLimitExceeded.isInstance(e)) {
+        setError('email', { type: 'manual', message: e.humanReadableMessage });
+      } else if (KnownErrors.SignUpNotEnabled.isInstance(e)) {
         setError('email', { type: 'manual', message: t('New account registration is not allowed') });
       } else {
         throw e;

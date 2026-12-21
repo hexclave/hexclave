@@ -118,6 +118,7 @@ export function createVerificationCodeHandler<
   detailsResponse?: yup.Schema<DetailsResponse>,
   response: yup.Schema<Response>,
   complianceSignInAttempt?: boolean,
+  limitOtpAttempt?(tenancy: Tenancy, method: Method): Promise<void>,
   send?(
     codeObject: CodeObject<Data, Method, string | URL>,
     createOptions: CreateCodeOptions<Data, Method, string | URL>,
@@ -193,14 +194,18 @@ export function createVerificationCodeHandler<
       // To not confuse the developers, we always convert the code to lowercase
       const code = codeRaw.toLowerCase();
 
-      const verificationCode = await globalPrismaClient.verificationCode.findUnique({
+      // Only email OTPs expose a nonce. Resolve the stored recipient before
+      // comparing the short prefix, including on check-code and wrong guesses.
+      const nonce = code.slice(6);
+      if (options.limitOtpAttempt && !/^[a-z0-9]{39}$/.test(nonce)) {
+        throw new KnownErrors.VerificationCodeNotFound();
+      }
+      const verificationCode = await globalPrismaClient.verificationCode.findFirst({
         where: {
-          projectId_branchId_code: {
-            projectId: auth.project.id,
-            branchId: auth.branchId,
-            code,
-          },
+          projectId: auth.project.id,
+          branchId: auth.branchId,
           type: options.type,
+          code: options.limitOtpAttempt ? { endsWith: nonce } : code,
         },
       });
 
@@ -222,25 +227,28 @@ export function createVerificationCodeHandler<
         });
       };
 
-      // Increment the attempt count for all codes that match except for the first 6 characters
-      await globalPrismaClient.verificationCode.updateMany({
-        where: {
-          projectId: auth.project.id,
-          branchId: auth.branchId,
-          code: {
-            endsWith: code.slice(6),
-          }
-        },
-        data: {
-          attemptCount: { increment: 1 },
-        },
-      });
-
       if (!verificationCode) {
         logOtpFailure("invalid_otp", undefined);
         throw new KnownErrors.VerificationCodeNotFound();
       }
-      if (verificationCode.expiresAt < new Date()) {
+      // Email OTP, MFA and unsubscribe codes share a legacy database type.
+      // Reject codes for a different flow before disclosing their status.
+      let validatedMethod: Method;
+      let validatedData: Data;
+      try {
+        validatedMethod = await options.method.validate(verificationCode.method, { strict: true });
+        validatedData = await options.data.validate(verificationCode.data, { strict: true });
+      } catch (error) {
+        if (options.type === VerificationCodeType.ONE_TIME_PASSWORD && error instanceof yup.ValidationError) {
+          throw new KnownErrors.VerificationCodeNotFound();
+        }
+        throw error;
+      }
+      const expired = verificationCode.expiresAt < new Date();
+      if ((expired || verificationCode.usedAt) && verificationCode.code !== code) {
+        throw new KnownErrors.VerificationCodeNotFound();
+      }
+      if (expired) {
         logOtpFailure("expired_otp", verificationCode.method);
         throw new KnownErrors.VerificationCodeExpired();
       }
@@ -253,12 +261,24 @@ export function createVerificationCodeHandler<
         throw new KnownErrors.VerificationCodeMaxAttemptsReached;
       }
 
-      const validatedMethod = await options.method.validate(verificationCode.method, {
-        strict: true,
+      await options.limitOtpAttempt?.(auth.tenancy, validatedMethod);
+      const attempt = await globalPrismaClient.verificationCode.updateMany({
+        where: {
+          projectId: auth.project.id,
+          branchId: auth.branchId,
+          id: verificationCode.id,
+          attemptCount: { lt: MAX_ATTEMPTS_PER_CODE },
+        },
+        data: { attemptCount: { increment: 1 } },
       });
-      const validatedData = await options.data.validate(verificationCode.data, {
-        strict: true,
-      });
+      if (!attempt.count) {
+        logOtpFailure("max_attempts", verificationCode.method);
+        throw new KnownErrors.VerificationCodeMaxAttemptsReached();
+      }
+      if (verificationCode.code !== code) {
+        logOtpFailure("invalid_otp", verificationCode.method);
+        throw new KnownErrors.VerificationCodeNotFound();
+      }
 
       if (options.validate) {
         await options.validate(auth.tenancy, validatedMethod, validatedData, requestBody as any, auth.user as any, handlerType);
