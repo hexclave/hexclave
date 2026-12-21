@@ -384,6 +384,7 @@ app.post('/simulate-refresh-error', async (req: express.Request, res: express.Re
       'consent_required': { error: 'consent_required', error_description: 'User consent is required' },
       'invalid_token': { error: 'invalid_token', error_description: 'The token is invalid' },
       'unauthorized_client': { error: 'unauthorized_client', error_description: 'The client is not authorized' },
+      'invalid_scope': { error: 'invalid_scope', error_description: 'Bad Request' },
     };
 
     const errorResponse = errorResponses[error_type];

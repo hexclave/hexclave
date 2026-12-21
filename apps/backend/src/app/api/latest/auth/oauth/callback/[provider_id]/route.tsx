@@ -318,7 +318,7 @@ const handler = createSmartRouteHandler({
         accessToken: tokenSet.accessToken,
         refreshToken: tokenSet.refreshToken ?? null,
         accessTokenExpiresAtMillis: tokenSet.accessTokenExpiredAt?.getTime() ?? null,
-        scopes: extractScopes(mergeScopeStrings(providerObj.scope, providerScope ?? "")),
+        scopes: tokenSet.grantedScopes ?? extractScopes(mergeScopeStrings(providerObj.scope, providerScope ?? "")),
       };
       const storeTokens = async (oauthAccountId: string) => {
         await storeOAuthProviderTokens(prisma, { tenancyId: outerInfo.tenancyId, oauthAccountId, providerTokens });

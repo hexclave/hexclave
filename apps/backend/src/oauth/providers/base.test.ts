@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getOAuthAccessTokenRefreshError, getOAuthAccessTokenRefreshErrorDisposition, getOAuthCallbackExtraParams, isRetryableOAuthUserInfoError, resolveOAuthAccessTokenExpiredAt } from "./base";
+import { getOAuthAccessTokenRefreshError, getOAuthAccessTokenRefreshErrorDisposition, getOAuthCallbackExtraParams, getScopesRequestedByRefresh, isRetryableOAuthUserInfoError, resolveOAuthAccessTokenExpiredAt } from "./base";
 
 describe("isRetryableOAuthUserInfoError", () => {
   it("returns true for openid-client timeout errors", () => {
@@ -70,6 +70,13 @@ describe("getOAuthAccessTokenRefreshErrorDisposition", () => {
     });
   });
 
+  it("treats invalid_scope refresh failures as a scope the user did not grant", () => {
+    expect(getOAuthAccessTokenRefreshErrorDisposition({
+      error: "invalid_scope",
+      error_description: "Bad Request",
+    })).toEqual({ type: "scope-not-granted" });
+  });
+
   it("recognizes nested OAuth provider error codes", () => {
     expect(getOAuthAccessTokenRefreshErrorDisposition({
       error: {
@@ -99,6 +106,15 @@ describe("getOAuthAccessTokenRefreshError", () => {
       sawAmbiguousRefreshAttempt: true,
       causes: [{ name: "RPError" }, providerError],
     });
+  });
+
+  it("does not treat invalid_scope after an ambiguous refresh attempt as a temporary failure", () => {
+    const providerError = { error: "invalid_scope" };
+    expect(getOAuthAccessTokenRefreshError(providerError, {
+      sawAmbiguousRefreshAttempt: true,
+      attempts: 2,
+      causes: [{ name: "RPError" }, providerError],
+    })).toMatchObject({ type: "scope-not-granted" });
   });
 });
 
@@ -150,5 +166,16 @@ describe("resolveOAuthAccessTokenExpiredAt", () => {
       defaultExpiresInMillis: undefined,
       nowMillis: 1000,
     })?.toISOString()).toBe("1970-01-01T01:00:01.000Z");
+  });
+});
+
+describe("getScopesRequestedByRefresh", () => {
+  it("uses the refresh token's scopes when no scope is requested", () => {
+    expect(getScopesRequestedByRefresh({ scope: undefined, scopesGrantedToRefreshToken: ["email", "profile"] })).toEqual(["email", "profile"]);
+    expect(getScopesRequestedByRefresh({ scope: "", scopesGrantedToRefreshToken: ["email"] })).toEqual(["email"]);
+  });
+
+  it("uses the requested scopes when a scope is requested", () => {
+    expect(getScopesRequestedByRefresh({ scope: "email", scopesGrantedToRefreshToken: ["email", "profile"] })).toEqual(["email"]);
   });
 });

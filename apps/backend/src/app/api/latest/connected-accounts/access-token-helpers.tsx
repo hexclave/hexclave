@@ -160,6 +160,7 @@ export async function retrieveOrRefreshAccessToken(options: {
   for (const token of filteredRefreshTokens) {
     const tokenSetResult = await providerInstance.getAccessToken({
       refreshToken: token.refreshToken,
+      scopesGrantedToRefreshToken: token.scopes,
       scope,
     });
 
@@ -199,6 +200,9 @@ export async function retrieveOrRefreshAccessToken(options: {
           });
           throw new StatusError(400, `Invalid client credentials for this OAuth provider. Please ensure the configuration in the Hexclave dashboard is correct.`);
         }
+        case "scope-not-granted": {
+          continue;
+        }
         case "unexpected": {
           captureOAuthAccessTokenRefreshIssue({
             location: "oauth-access-token-refresh-unexpected-error",
@@ -233,7 +237,7 @@ export async function retrieveOrRefreshAccessToken(options: {
           tenancyId,
           accessToken: tokenSet.accessToken,
           oauthAccountId: token.oauthAccountId,
-          scopes: token.scopes,
+          scopes: tokenSet.grantedScopes ?? token.scopes,
           expiresAt: tokenSet.accessTokenExpiredAt,
         },
       });
