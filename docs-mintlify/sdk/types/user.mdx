@@ -130,8 +130,8 @@ Use `useUser()` to get `CurrentUser` (client). Use `hexclaveServerApp.getUser()`
   revokeSession(sessionId): Promise<void>; //$stack-link-to:#currentuserrevokesession
 
   createApiKey(options): Promise<UserApiKeyFirstView>; //$stack-link-to:#currentusercreateapikey
-  listApiKeys(): Promise<UserApiKey[]>; //$stack-link-to:#currentuserlistapikeys
-  useApiKeys(): UserApiKey[]; //$stack-link-to:#currentuseruseapikeys
+  listApiKeys([options]): Promise<UserApiKey[]>; //$stack-link-to:#currentuserlistapikeys
+  useApiKeys([options]): UserApiKey[]; //$stack-link-to:#currentuseruseapikeys
 
   createCheckoutUrl(options): Promise<string>; //$stack-link-to:#currentusercreatecheckouturl
   createPaymentMethodSetupIntent(): Promise<...>; //$stack-link-to:#currentusercreatepaymentmethodsetupintent
@@ -1845,6 +1845,10 @@ Use `useUser()` to get `CurrentUser` (client). Use `hexclaveServerApp.getUser()`
             <ParamField body="isPublic" type="boolean">
               Defaults to `false`. Secret keys are scanned for exposure.
             </ParamField>
+
+            <ParamField body="memberTeamId" type="string">
+              Limits the key to the user's membership in this team instead of granting account-wide access. Validate it on your server with [`hexclaveServerApp.checkMemberApiKey()`](/sdk/objects/hexclave-app#hexclaveserverapp-checkmemberapikey-options). See [personal keys for one team](/guides/apps/api-keys/overview#personal-keys-for-one-team).
+            </ParamField>
           </Expandable>
         </ParamField>
       </ContentSection>
@@ -1859,6 +1863,7 @@ Use `useUser()` to get `CurrentUser` (client). Use `hexclaveServerApp.getUser()`
           description: string;
           expiresAt: Date | null;
           isPublic?: boolean;
+          memberTeamId?: string;
         }): Promise<UserApiKeyFirstView>;
         ```
       </AsideSection>
@@ -1877,10 +1882,16 @@ Use `useUser()` to get `CurrentUser` (client). Use `hexclaveServerApp.getUser()`
   </MethodLayout>
 </CurrentUserSection>
 
-<CurrentUserSection type="currentUser" property="listApiKeys" defaultOpen={false}>
+<CurrentUserSection type="currentUser" property="listApiKeys" signature="[options]" defaultOpen={false}>
   <MethodLayout>
     <MethodContent>
-      Lists the user's API keys.
+      Lists the user's account-wide API keys. Pass `memberTeamId` to list only the keys scoped to that team membership instead.
+
+      <ContentSection title="Parameters">
+        <ParamField body="options.memberTeamId" type="string">
+          The ID of the team whose membership keys to list.
+        </ParamField>
+      </ContentSection>
 
       <MethodReturns type="Promise<UserApiKey[]>" />
     </MethodContent>
@@ -1888,7 +1899,7 @@ Use `useUser()` to get `CurrentUser` (client). Use `hexclaveServerApp.getUser()`
     <MethodAside>
       <AsideSection title="Signature">
         ```typescript
-        declare function listApiKeys(): Promise<UserApiKey[]>;
+        declare function listApiKeys(options?: { memberTeamId: string }): Promise<UserApiKey[]>;
         ```
       </AsideSection>
     </MethodAside>
@@ -1896,7 +1907,7 @@ Use `useUser()` to get `CurrentUser` (client). Use `hexclaveServerApp.getUser()`
   </MethodLayout>
 </CurrentUserSection>
 
-<CurrentUserSection type="currentUser" property="useApiKeys" defaultOpen={false}>
+<CurrentUserSection type="currentUser" property="useApiKeys" signature="[options]" defaultOpen={false}>
   <MethodLayout>
     <MethodContent>
       React hook version of `listApiKeys`.
@@ -1907,7 +1918,7 @@ Use `useUser()` to get `CurrentUser` (client). Use `hexclaveServerApp.getUser()`
     <MethodAside>
       <AsideSection title="Signature">
         ```typescript
-        declare function useApiKeys(): UserApiKey[];
+        declare function useApiKeys(options?: { memberTeamId: string }): UserApiKey[];
         ```
       </AsideSection>
     </MethodAside>
