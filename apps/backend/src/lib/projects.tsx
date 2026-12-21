@@ -6,6 +6,7 @@ import { AdminUserProjectsCrud, ProjectsCrud } from "@hexclave/shared/dist/inter
 import { UsersCrud } from "@hexclave/shared/dist/interface/crud/users";
 import { getEnvVariable } from "@hexclave/shared/dist/utils/env";
 import { HexclaveAssertionError } from "@hexclave/shared/dist/utils/errors";
+import { defaultJwtSigningAlgorithm } from "@hexclave/shared/dist/utils/jwt-algorithms";
 import { filterUndefined, typedFromEntries } from "@hexclave/shared/dist/utils/objects";
 import { generateUuid } from "@hexclave/shared/dist/utils/uuids";
 import { RawQuery, getPrismaClientForTenancy, globalPrismaClient, rawQuery, retryTransaction } from "../prisma-client";
@@ -138,6 +139,10 @@ export async function createOrUpdateProjectWithLegacyConfig(
       branchId = DEFAULT_BRANCH_ID;
       const createData: Prisma.ProjectCreateInput = {
         id: options.projectId ?? generateUuid(),
+        // The internal project also signs dashboard sessions for existing integrations.
+        ...(options.projectId === "internal" ? {} : {
+          projectConfigOverride: { "project.jwtSigningAlgorithm": defaultJwtSigningAlgorithm },
+        }),
         displayName: options.data.display_name,
         description: options.data.description ?? "",
         isProductionMode: options.data.is_production_mode ?? false,

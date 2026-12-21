@@ -10,7 +10,7 @@ import { DEFAULT_EMAIL_TEMPLATES, DEFAULT_EMAIL_THEMES, DEFAULT_EMAIL_THEME_ID }
 import * as schemaFields from "../schema-fields";
 import { productSchema, userSpecifiedIdSchema, yupBoolean, yupDate, yupMixed, yupNever, yupNumber, yupObject, yupRecord, yupString, yupTuple, yupUnion } from "../schema-fields";
 import { SUPPORTED_CURRENCIES } from "../utils/currency-constants";
-import { defaultJwtSigningAlgorithm, jwtSigningAlgorithms } from "../utils/jwt-algorithms";
+import { legacyJwtSigningAlgorithm, jwtSigningAlgorithms } from "../utils/jwt-algorithms";
 import { HexclaveAssertionError } from "../utils/errors";
 import { allProviders, allProviderTypes } from "../utils/oauth";
 import { DeepFilterUndefined, DeepMerge, DeepRequiredOrUndefined, deepPlainClone, filterUndefined, get, getOrUndefined, has, isObjectLike, mapValues, set, typedAssign, typedEntries, typedFromEntries } from "../utils/objects";
@@ -932,7 +932,7 @@ const projectConfigDefaults = {
   },
   project: {
     requirePublishableClientKey: false,
-    jwtSigningAlgorithm: defaultJwtSigningAlgorithm,
+    jwtSigningAlgorithm: legacyJwtSigningAlgorithm,
   },
 } as const satisfies DefaultsType<ProjectRenderedConfigBeforeDefaults, []>;
 

@@ -37,16 +37,19 @@ async function getCurrentUser(accessToken: string) {
   });
 }
 
-it("signs access tokens with ES256 by default", async ({ expect }) => {
-  await Project.createAndSwitch();
+it("signs new projects' access tokens with ES384 by default", async ({ expect }) => {
+  const { projectId } = await Project.createAndSwitch();
   await Auth.Password.signUpWithEmail();
   const accessToken = backendContext.value.userAuth!.accessToken!;
-  expect(jose.decodeProtectedHeader(accessToken).alg).toBe("ES256");
   const jwks = await getJwks();
-  expect(new Set(jwks.keys.map((key) => key.alg))).toEqual(new Set(["ES256"]));
+  expect(jwks.keys[0]).toMatchObject({ alg: "ES384", crv: "P-384" });
+  await jose.jwtVerify(accessToken, jose.createLocalJWKSet(jwks), { audience: projectId, algorithms: ["ES384"] });
+  expect((await getCurrentUser(accessToken)).status).toBe(200);
+  expect(jose.decodeProtectedHeader(await refreshAccessToken()).alg).toBe("ES384");
 });
 
 for (const [algorithm, expectedKey] of [
+  ["ES256", { kty: "EC", crv: "P-256" }],
   ["ES384", { kty: "EC", crv: "P-384" }],
   ["ES512", { kty: "EC", crv: "P-521" }],
   ["RS256", { kty: "RSA", e: "AQAB" }],
@@ -98,7 +101,6 @@ for (const [algorithm, expectedKey] of [
 
 it("keeps EC tokens valid after switching algorithms", async ({ expect }) => {
   await Project.createAndSwitch();
-  await setSigningAlgorithm("ES384");
   await Auth.Password.signUpWithEmail();
   const es384Token = backendContext.value.userAuth!.accessToken!;
   expect(jose.decodeProtectedHeader(es384Token).alg).toBe("ES384");

@@ -6,7 +6,7 @@ import { encodeBase64Url } from "./bytes";
 import { getEnvVariable } from "./env";
 import { HexclaveAssertionError, errorToNiceString } from "./errors";
 import { globalVar } from "./globals";
-import { defaultJwtSigningAlgorithm, isJwtSigningAlgorithm, isRsaJwtSigningAlgorithm, type JwtSigningAlgorithm } from "./jwt-algorithms";
+import { legacyJwtSigningAlgorithm, isJwtSigningAlgorithm, isRsaJwtSigningAlgorithm, type JwtSigningAlgorithm } from "./jwt-algorithms";
 import { deriveEcPrivateJwk, deriveRsaPrivateJwk, type EcPrivateJwk, type RsaPrivateJwk } from "./jwt-key-derivation";
 import { pick } from "./objects";
 import { Result } from "./results";
@@ -147,7 +147,7 @@ export async function getPrivateJwks(options: {
   // NOTE (Hexclave rebrand): do NOT rename these "stack-*" literals. They are hashed into the
   // per-audience JWT signing secret and key id (kid); renaming them would rotate every project's
   // JWKS and invalidate all already-issued access tokens. Internal constants, never user-visible.
-  const algorithm = options.algorithm ?? defaultJwtSigningAlgorithm;
+  const algorithm = options.algorithm ?? legacyJwtSigningAlgorithm;
   if (algorithm !== "ES256") {
     // Keys for the other algorithms are derived from separate, algorithm-specific secrets so that no two algorithms
     // ever share key material.

@@ -11,7 +11,7 @@ import { generateSecureRandomString } from '@hexclave/shared/dist/utils/crypto';
 import { getEnvVariable } from '@hexclave/shared/dist/utils/env';
 import { captureError, HexclaveAssertionError, throwErr } from '@hexclave/shared/dist/utils/errors';
 import { decodeJwtAlgorithm, getPrivateJwks, getPublicJwkSet, signJWT, verifyJWT } from '@hexclave/shared/dist/utils/jwt';
-import { defaultJwtSigningAlgorithm, ecJwtSigningAlgorithms, isJwtSigningAlgorithm, isRsaJwtSigningAlgorithm, type JwtSigningAlgorithm } from '@hexclave/shared/dist/utils/jwt-algorithms';
+import { legacyJwtSigningAlgorithm, ecJwtSigningAlgorithms, isJwtSigningAlgorithm, isRsaJwtSigningAlgorithm, type JwtSigningAlgorithm } from '@hexclave/shared/dist/utils/jwt-algorithms';
 import { Result } from '@hexclave/shared/dist/utils/results';
 import { traceSpan } from '@hexclave/shared/dist/utils/telemetry';
 import { turnstileResultValues } from '@hexclave/shared/dist/utils/turnstile';
@@ -138,9 +138,9 @@ async function getProjectJwtSigningInfo(projectId: string): Promise<ProjectJwtSi
   const hasConfiguredAlgorithm = override["project.jwtSigningAlgorithm"] != null
     || (typeof nestedProject === "object" && nestedProject !== null && (nestedProject as Record<string, unknown>).jwtSigningAlgorithm != null);
   const algorithm = projectConfig.project.jwtSigningAlgorithm;
-  // A non-default algorithm can only come from an override, so it always counts as configured (defensive; both values
+  // An algorithm other than the legacy fallback can only come from an override, so it always counts as configured (defensive; both values
   // come from the same statement above).
-  return { algorithm, hasConfiguredAlgorithm: hasConfiguredAlgorithm || algorithm !== defaultJwtSigningAlgorithm };
+  return { algorithm, hasConfiguredAlgorithm: hasConfiguredAlgorithm || algorithm !== legacyJwtSigningAlgorithm };
 }
 
 function isAlgorithmAcceptedForProject(algorithm: JwtSigningAlgorithm, info: ProjectJwtSigningInfo): boolean {
@@ -153,7 +153,7 @@ function isAlgorithmAcceptedForProject(algorithm: JwtSigningAlgorithm, info: Pro
 }
 
 // Caches positive results of `isAlgorithmAcceptedForProject` for a short time, so verifying tokens of projects with a
-// non-default algorithm doesn't need a database query on every request. Negative results are never cached, so a newly
+// configured algorithm doesn't need a database query on every request. Negative results are never cached, so a newly
 // configured algorithm is accepted immediately.
 const acceptedProjectAlgorithmCache = new Map<string, number>();
 const acceptedProjectAlgorithmCacheTtlMs = 30_000;
@@ -182,7 +182,7 @@ async function isAlgorithmAcceptedForProjectCached(projectId: string, algorithm:
 export async function getPublicProjectJwkSet(projectId: string, options: { allowRestricted: boolean, allowAnonymous: boolean }) {
   // The keys of the currently configured algorithm come first. The backend accepts tokens signed with any EC algorithm
   // (so tokens issued before an algorithm change stay valid until they expire), so projects that have ever configured
-  // a signing algorithm also publish the keys of all EC algorithms. Projects that never changed it only publish ES256
+  // a signing algorithm also publish the keys of all EC algorithms. Legacy projects with no setting only publish ES256
   // keys, like before signing algorithms were configurable.
   const signingInfo = await getProjectJwtSigningInfo(projectId);
   const signingAlgorithm = signingInfo.algorithm;
