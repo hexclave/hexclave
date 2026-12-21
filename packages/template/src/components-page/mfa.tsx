@@ -30,7 +30,7 @@ function MfaForm({ onSuccess, onCancel }: {
   const [error, setError] = useState<string | null>(null);
   const [verified, setVerified] = useState<boolean>(false);
 
-  const [recovery, setRecovery] = useState<"rate-limited" | "expired" | null>(null);
+  const [recovery, setRecovery] = useState<"rate-limited" | "terminal" | null>(null);
   const [attemptCode, setAttemptCode] = useState<string | null>(null);
 
   useEffect(() => {
@@ -87,8 +87,8 @@ function MfaForm({ onSuccess, onCancel }: {
           .catch((e) => {
             if (KnownErrors.AuthRateLimitExceeded.isInstance(e)) {
               setRecovery("rate-limited");
-            } else if (KnownErrors.VerificationCodeExpired.isInstance(e) || KnownErrors.VerificationCodeMaxAttemptsReached.isInstance(e)) {
-              setRecovery("expired");
+            } else if (KnownErrors.VerificationCodeError.isInstance(e)) {
+              setRecovery("terminal");
             } else if (e instanceof KnownErrors.InvalidTotpCode) {
               setError(t("Invalid TOTP code"));
             } else {
@@ -135,7 +135,7 @@ function MfaForm({ onSuccess, onCancel }: {
           placeholder="······"
           value={otp}
           onChange={(value) => setOtp(value.toUpperCase())}
-          disabled={submitting || verified || recovery === "expired"}
+          disabled={submitting || verified || recovery === "terminal"}
         >
           <InputOTPGroup>
             {[0, 1, 2, 3, 4, 5].map((index) => (
@@ -173,7 +173,7 @@ function MfaForm({ onSuccess, onCancel }: {
 
       {recovery && (
         <div className="flex flex-col gap-4 text-center">
-          <p role="alert">{recovery === "expired" ? t("Verification failed") : t("Too many attempts. Try again shortly. If your session expires, sign in again.")}</p>
+          <p role="alert">{recovery === "terminal" ? t("Verification failed") : t("Too many attempts. You may need to wait up to 10 minutes before retrying. If your session expires, sign in again.")}</p>
           <Button onClick={() => {
             window.sessionStorage.removeItem("hexclave_mfa_attempt_code");
             window.sessionStorage.removeItem("stack_mfa_attempt_code");

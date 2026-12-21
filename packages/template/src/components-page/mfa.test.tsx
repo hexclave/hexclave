@@ -14,12 +14,19 @@ vi.mock("../components/elements/maybe-full-page", () => ({ MaybeFullPage: ({ chi
 vi.mock("@hexclave/ui", () => ({
   Button: "button", Typography: "div", Spinner: "span", cn: () => "",
   InputOTPGroup: "div", InputOTPSlot: "span",
-  InputOTP: ({ onChange }: { onChange: (value: string) => void }) => (
-    <button type="button" onClick={() => onChange("123456")}>Enter code</button>
+  InputOTP: ({ onChange, disabled }: { disabled: boolean, onChange: (value: string) => void }) => (
+    <button type="button" disabled={disabled} onClick={() => onChange("123456")}>Enter code</button>
   ),
 }));
 
-it.each(["retry", "restart"])("preserves a throttled MFA challenge until %s", async action => {
+it.each([
+  { action: "retry", error: new KnownErrors.AuthRateLimitExceeded(), terminal: false },
+  { action: "restart", error: new KnownErrors.AuthRateLimitExceeded(), terminal: false },
+  { action: "restart", error: new KnownErrors.VerificationCodeNotFound(), terminal: true },
+  { action: "restart", error: new KnownErrors.VerificationCodeAlreadyUsed(), terminal: true },
+  { action: "restart", error: new KnownErrors.VerificationCodeExpired(), terminal: true },
+  { action: "restart", error: new KnownErrors.VerificationCodeMaxAttemptsReached(), terminal: true },
+])("allows MFA $action after $error.errorCode", async ({ action, error, terminal }) => {
   const container = document.createElement("div");
   const root = createRoot(container);
   const onSuccess = vi.fn();
@@ -27,10 +34,15 @@ it.each(["retry", "restart"])("preserves a throttled MFA challenge until %s", as
   sessionStorage.setItem("hexclave_mfa_attempt_code", "challenge");
   sessionStorage.setItem("stack_mfa_attempt_code", "legacy");
   try {
-    app.signInWithMfa.mockRejectedValueOnce(new KnownErrors.AuthRateLimitExceeded());
+    if (terminal) {
+      app.signInWithMfa.mockResolvedValueOnce({ status: "error", error });
+    } else {
+      app.signInWithMfa.mockRejectedValueOnce(error);
+    }
     await act(async () => root.render(<MFA onSuccess={onSuccess} />));
     await act(async () => container.querySelector<HTMLButtonElement>("form button")?.click());
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Too many attempts");
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(terminal ? "Verification failed" : "up to 10 minutes");
+    expect(container.querySelector<HTMLButtonElement>("form button")?.disabled).toBe(terminal);
     expect(sessionStorage.getItem("hexclave_mfa_attempt_code")).toBe("challenge");
     expect(sessionStorage.getItem("stack_mfa_attempt_code")).toBe("legacy");
     if (action === "retry") {

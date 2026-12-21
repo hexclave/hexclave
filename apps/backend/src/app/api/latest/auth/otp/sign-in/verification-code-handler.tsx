@@ -74,7 +74,7 @@ export const signInVerificationCodeHandler = createVerificationCodeHandler({
     },
     check: {
       summary: "Check sign in code",
-      description: "Check if a sign in code is valid without using it",
+      description: "Check whether a sign-in code is currently valid without redeeming it. This counts as an attempt and does not reserve a later sign-in attempt. To sign in immediately, redeem the code directly.",
       tags: ["OTP"],
     },
     codeDescription: `A 45-character verification code. For magic links, this is the code found in the "code" URL query parameter. For OTP, this is formed by concatenating the 6-digit code entered by the user with the nonce (received during code creation)`,
