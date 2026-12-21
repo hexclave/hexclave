@@ -70,6 +70,13 @@ describe("getOAuthAccessTokenRefreshErrorDisposition", () => {
     });
   });
 
+  it("treats invalid_scope refresh failures as a scope the user did not grant", () => {
+    expect(getOAuthAccessTokenRefreshErrorDisposition({
+      error: "invalid_scope",
+      error_description: "Bad Request",
+    })).toEqual({ type: "scope-not-granted" });
+  });
+
   it("recognizes nested OAuth provider error codes", () => {
     expect(getOAuthAccessTokenRefreshErrorDisposition({
       error: {
@@ -99,6 +106,15 @@ describe("getOAuthAccessTokenRefreshError", () => {
       sawAmbiguousRefreshAttempt: true,
       causes: [{ name: "RPError" }, providerError],
     });
+  });
+
+  it("does not treat invalid_scope after an ambiguous refresh attempt as a temporary failure", () => {
+    const providerError = { error: "invalid_scope" };
+    expect(getOAuthAccessTokenRefreshError(providerError, {
+      sawAmbiguousRefreshAttempt: true,
+      attempts: 2,
+      causes: [{ name: "RPError" }, providerError],
+    })).toMatchObject({ type: "scope-not-granted" });
   });
 });
 

@@ -199,6 +199,9 @@ export async function retrieveOrRefreshAccessToken(options: {
           });
           throw new StatusError(400, `Invalid client credentials for this OAuth provider. Please ensure the configuration in the Hexclave dashboard is correct.`);
         }
+        case "scope-not-granted": {
+          continue;
+        }
         case "unexpected": {
           captureOAuthAccessTokenRefreshIssue({
             location: "oauth-access-token-refresh-unexpected-error",

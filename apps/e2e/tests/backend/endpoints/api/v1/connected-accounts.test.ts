@@ -442,6 +442,70 @@ it("should handle unauthorized_client error gracefully when refreshing token", a
   });
 });
 
+it("should return a scope-specific 400 and keep the refresh token when the provider answers invalid_scope", async ({ expect }) => {
+  await Auth.OAuth.signIn();
+
+  const response2 = await niceBackendFetch("/api/v1/connected-accounts/me/spotify/access-token", {
+    accessType: "client",
+    method: "POST",
+    body: {
+      scope: "openid",
+    },
+  });
+  expect(response2.status).toBe(201);
+
+  const accessToken = response2.body.access_token;
+
+  const setupError = await niceFetch(mockOAuthUrl("/simulate-refresh-error"), {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      token: accessToken,
+      error_type: "invalid_scope",
+    }),
+  });
+  expect(setupError.status).toBe(200);
+
+  // Revoke the access token to force a refresh
+  await niceFetch(mockOAuthUrl("/revoke-access-token"), {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      token: accessToken,
+    }),
+  });
+
+  const response3 = await niceBackendFetch("/api/v1/connected-accounts/me/spotify/access-token", {
+    accessType: "client",
+    method: "POST",
+    body: {
+      scope: "openid",
+    },
+  });
+  expect(response3.status).toBe(400);
+  expect(response3.body).toEqual({
+    code: "OAUTH_ACCESS_TOKEN_NOT_AVAILABLE",
+    details: {
+      provider: "spotify",
+      details: missingScopeDetails("openid"),
+    },
+    error: `Failed to retrieve an OAuth access token for the connected account (provider: spotify). ${missingScopeDetails("openid")}`,
+  });
+
+  const response4 = await niceBackendFetch("/api/v1/connected-accounts/me/spotify/access-token", {
+    accessType: "client",
+    method: "POST",
+    body: {
+      scope: "openid",
+    },
+  });
+  expect(response4.status).toBe(201);
+});
+
 it("should list all connected accounts for the current user", async ({ expect }) => {
   await Auth.OAuth.signIn();
 

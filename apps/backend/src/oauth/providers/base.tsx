@@ -123,6 +123,9 @@ export type OAuthAccessTokenRefreshErrorDisposition =
     type: "invalid-client",
   }
   | {
+    type: "scope-not-granted",
+  }
+  | {
     type: "unexpected",
   };
 
@@ -144,6 +147,10 @@ export type OAuthAccessTokenRefreshError =
   } & OAuthAccessTokenRefreshErrorMetadata)
   | ({
     type: "invalid-client",
+    cause: unknown,
+  } & OAuthAccessTokenRefreshErrorMetadata)
+  | ({
+    type: "scope-not-granted",
     cause: unknown,
   } & OAuthAccessTokenRefreshErrorMetadata)
   | ({
@@ -174,6 +181,9 @@ export function getOAuthAccessTokenRefreshErrorDisposition(error: unknown): OAut
   }
   if (providerErrorCode === "invalid_client") {
     return { type: "invalid-client" };
+  }
+  if (providerErrorCode === "invalid_scope") {
+    return { type: "scope-not-granted" };
   }
   if (isRetryableOAuthUserInfoError(error)) {
     return { type: "temporarily-unavailable" };
@@ -215,6 +225,9 @@ export function getOAuthAccessTokenRefreshError(error: unknown, options: {
   }
   if (disposition.type === "invalid-client") {
     return { type: "invalid-client", cause: error, ...metadata };
+  }
+  if (disposition.type === "scope-not-granted") {
+    return { type: "scope-not-granted", cause: error, ...metadata };
   }
   return { type: "unexpected", cause: error, ...metadata };
 }
