@@ -9,9 +9,11 @@ export async function consumeRateLimit(options: {
   operation: string,
   windowMs: number,
   limit: number,
+  reserve?: { challengeHash: string, slots: number },
   now?: Date,
 }): Promise<boolean> {
-  const keys = [...new Set(options.keyHashes)].sort();
+  const { reserve } = options;
+  const keys = [...new Set([...options.keyHashes, ...(reserve ? [reserve.challengeHash] : [])])].sort();
   const admitted = await retryTransaction(globalPrismaClient, async tx => {
     // Lock aliases in a consistent order. The next statement must see the
     // previous holder's commit, including when both requests found no rows.
@@ -24,6 +26,12 @@ export async function consumeRateLimit(options: {
     const now = options.now
       ? Prisma.sql`${options.now}::timestamptz AT TIME ZONE 'UTC'`
       : Prisma.sql`statement_timestamp() AT TIME ZONE 'UTC'`;
+    // Record challenge usage alongside both aliases under the same locks.
+    // Concurrent requests for one code cannot each count as its first try.
+    const limit = reserve ? Prisma.sql`CASE WHEN EXISTS (
+      SELECT 1 FROM "TvDisplayPairingRateLimitBucket"
+      WHERE "keyHash" = ${reserve.challengeHash} AND "operation" = ${options.operation} AND "expiresAt" > t
+    ) THEN ${options.limit - reserve.slots}::int ELSE ${options.limit}::int END` : Prisma.sql`${options.limit}`;
     const written = await tx.$executeRaw`
       WITH stamp AS (SELECT date_trunc('milliseconds', ${now}) AS t),
            subjects AS (SELECT unnest(ARRAY[${Prisma.join(keys)}]::text[]) AS key)
@@ -34,7 +42,7 @@ export async function consumeRateLimit(options: {
         SELECT 1 FROM "TvDisplayPairingRateLimitBucket"
         WHERE "keyHash" IN (SELECT key FROM subjects) AND "operation" = ${options.operation}
           AND "expiresAt" > t
-        GROUP BY "keyHash" HAVING SUM("attempts") >= ${options.limit}
+        GROUP BY "keyHash" HAVING SUM("attempts") >= ${limit}
       )
       ON CONFLICT ("keyHash", "operation", "windowStart")
       DO UPDATE SET "attempts" = "TvDisplayPairingRateLimitBucket"."attempts" + 1

@@ -25,7 +25,7 @@ it("groups email case variants but isolates tenants, users and operations", asyn
   });
   await limitAuthAttempts(randomUUID(), "otp-send", { email });
   await limitAuthAttempts(tenant, "otp-send", { email: "another@example.com" });
-  await limitAuthAttempts(tenant, "otp-verify", { email });
+  await limitAuthAttempts(tenant, "otp-verify", { email, codeId: randomUUID() });
 });
 
 it("keeps the email budget through signup and shares the user budget across addresses", async () => {
@@ -67,4 +67,17 @@ it("limits password changes independently of public sign-in", async () => {
   }
   await expect(limitAuthAttempts(tenant, "password-update", subject)).rejects.toMatchObject({ statusCode: 429 });
   await limitAuthAttempts(tenant, "password", subject);
+});
+
+it("reserves first tries for separate OTPs without exceeding the shared limit", async () => {
+  const tenant = randomUUID();
+  const userId = randomUUID();
+  const attempt = (codeId: string, email = "first@example.com") =>
+    limitAuthAttempts(tenant, "otp-verify", { email, userId, codeId });
+  for (let i = 0; i < 15; i++) await attempt(i % 2 ? "a" : "b");
+  await expect(attempt("a")).rejects.toMatchObject({ statusCode: 429 });
+  const concurrent = await Promise.allSettled(Array.from({ length: 5 }, () => attempt("c", "second@example.com")));
+  expect(concurrent.filter(result => result.status === "fulfilled")).toHaveLength(1);
+  for (const code of ["d", "e", "f", "g"]) await attempt(code);
+  await expect(attempt("h")).rejects.toMatchObject({ statusCode: 429 });
 });

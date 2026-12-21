@@ -16,27 +16,31 @@ const limits = {
 // A successful first factor must never reset the second factor's budget.
 export async function limitAuthAttempts(
   tenancyId: string,
-  operation: keyof typeof limits,
-  subject: { userId: string } | { email: string, userId?: string },
+  ...[operation, subject]:
+    | ["otp-verify", { email: string, userId?: string, codeId: string }]
+    | [Exclude<keyof typeof limits, "otp-verify">, { userId: string } | { email: string, userId?: string }]
 ) {
   // The address stays stable through signup. Once known, also count the
   // account so switching between its email addresses cannot reset the limit.
   const keyHashes: string[] = [];
   if ("email" in subject) {
-    addKey("email", subject.email.trim().toLowerCase());
+    keyHashes.push(hashKey("email", subject.email.trim().toLowerCase()));
   }
   if (subject.userId !== undefined) {
-    addKey("user", subject.userId);
+    keyHashes.push(hashKey("user", subject.userId));
   }
 
-  if (!await consumeRateLimit({ keyHashes, operation, windowMs: 10 * 60_000, limit: limits[operation] })) {
+  // Keep one first try per possible send inside the existing account cap.
+  const reserve = operation === "otp-verify"
+    ? { challengeHash: hashKey("challenge", subject.codeId), slots: limits["otp-send"] }
+    : undefined;
+  if (!await consumeRateLimit({ keyHashes, operation, windowMs: 10 * 60_000, limit: limits[operation], reserve })) {
     throw new KnownErrors.AuthRateLimitExceeded();
   }
 
-  function addKey(kind: "user" | "email", value: string) {
-    const keyHash = createHmac("sha256", getEnvVariable("STACK_SERVER_SECRET"))
+  function hashKey(kind: "user" | "email" | "challenge", value: string) {
+    return createHmac("sha256", getEnvVariable("STACK_SERVER_SECRET"))
       .update(JSON.stringify(["auth", tenancyId, kind, value]))
       .digest("hex");
-    keyHashes.push(keyHash);
   }
 }

@@ -19,6 +19,7 @@ import { SmartResponse } from "./smart-response";
 import { createSmartRouteHandler, SmartRouteHandler, SmartRouteHandlerOverloadMetadata } from "./smart-route-handler";
 
 const MAX_ATTEMPTS_PER_CODE = 20;
+const MAX_ATTEMPTS_PER_EMAIL_OTP = 10;
 
 export async function claimVerificationCode(options: {
   projectId: string,
@@ -119,7 +120,7 @@ export function createVerificationCodeHandler<
   response: yup.Schema<Response>,
   complianceSignInAttempt?: boolean,
   lookupByNonce?: boolean,
-  limitAttempt?(tenancy: Tenancy, method: Method, data: Data): Promise<Method>,
+  limitAttempt?(tenancy: Tenancy, method: Method, data: Data, codeId: string): Promise<Method>,
   send?(
     codeObject: CodeObject<Data, Method, string | URL>,
     createOptions: CreateCodeOptions<Data, Method, string | URL>,
@@ -164,6 +165,7 @@ export function createVerificationCodeHandler<
     claim: (tx: PrismaTransaction) => Promise<void>,
   ): Promise<Response>,
 })): VerificationCodeHandler<Data, SendCodeExtraOptions, SendCodeReturnType, DetailsResponse extends SmartResponse ? true : false, Method> {
+  const maxAttempts = options.lookupByNonce ? MAX_ATTEMPTS_PER_EMAIL_OTP : MAX_ATTEMPTS_PER_CODE;
   const createHandler = (handlerType: 'post' | 'check' | 'details') => createSmartRouteHandler({
     metadata: options.metadata?.[handlerType],
     request: yupObject({
@@ -254,7 +256,7 @@ export function createVerificationCodeHandler<
         logOtpFailure("used_otp", verificationCode.method);
         throw new KnownErrors.VerificationCodeAlreadyUsed();
       }
-      if (verificationCode.attemptCount >= MAX_ATTEMPTS_PER_CODE) {
+      if (verificationCode.attemptCount >= maxAttempts) {
         logOtpFailure("max_attempts", verificationCode.method);
         throw new KnownErrors.VerificationCodeMaxAttemptsReached;
       }
@@ -271,14 +273,14 @@ export function createVerificationCodeHandler<
         throw error;
       }
       if (options.limitAttempt) {
-        validatedMethod = await options.limitAttempt(auth.tenancy, validatedMethod, validatedData);
+        validatedMethod = await options.limitAttempt(auth.tenancy, validatedMethod, validatedData, verificationCode.id);
       }
       const attempt = await globalPrismaClient.verificationCode.updateMany({
         where: {
           projectId: auth.project.id,
           branchId: auth.branchId,
           id: verificationCode.id,
-          attemptCount: { lt: MAX_ATTEMPTS_PER_CODE },
+          attemptCount: { lt: maxAttempts },
         },
         data: { attemptCount: { increment: 1 } },
       });
@@ -459,7 +461,7 @@ export function createVerificationCodeHandler<
 
       if (!verificationCode) throw new KnownErrors.VerificationCodeNotFound();
       if (verificationCode.expiresAt < new Date()) throw new KnownErrors.VerificationCodeExpired();
-      if (verificationCode.attemptCount >= MAX_ATTEMPTS_PER_CODE) throw new KnownErrors.VerificationCodeMaxAttemptsReached;
+      if (verificationCode.attemptCount >= maxAttempts) throw new KnownErrors.VerificationCodeMaxAttemptsReached;
 
       return createCodeObjectFromPrismaCode(verificationCode);
     },

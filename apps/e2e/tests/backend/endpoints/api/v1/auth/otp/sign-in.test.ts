@@ -425,16 +425,20 @@ it("shares the OTP budget across resends and check-code without revealing a corr
     check ? "/api/v1/auth/otp/sign-in/check-code" : "/api/v1/auth/otp/sign-in",
     { method: "POST", accessType: "client", body: { code } },
   );
-  const guesses = await Promise.all(Array.from({ length: 20 }, (_, i) => submit(`!!!!!!${nonces[i % 2]}`, i % 2 === 0)));
+  const guesses = await Promise.all(Array.from({ length: 15 }, (_, i) => submit(`!!!!!!${nonces[i % 2]}`, i % 2 === 0)));
   for (const guess of guesses) {
     expect(guess.body.code).toBe("VERIFICATION_CODE_NOT_FOUND");
   }
+  const limited = { status: 429, body: { code: "AUTH_RATE_LIMIT_EXCEEDED" } };
+  const original = await Auth.Otp.getSignInCodeFromMailbox(nonces[0]);
+  expect(await submit(`!!!!!!${nonces[0]}`, true)).toMatchObject(limited);
+  expect(await submit(original, false)).toMatchObject(limited);
+
+  // Repeated guesses must leave room for the first try on another challenge.
   const fresh = await Auth.Otp.sendSignInCode();
   const nonce = fresh.sendSignInCodeResponse.body.nonce;
   const correct = await Auth.Otp.getSignInCodeFromMailbox(nonce);
-  const limited = { status: 429, body: { code: "AUTH_RATE_LIMIT_EXCEEDED" } };
-  expect(await submit(`!!!!!!${nonce}`, true)).toMatchObject(limited);
-  expect(await submit(correct, false)).toMatchObject(limited);
+  expect((await submit(correct, false)).status).toBe(200);
 });
 
 it("rejects an outstanding code when the email moves to a different account", async ({ expect }) => {
@@ -456,5 +460,5 @@ it("rejects an outstanding code when the email moves to a different account", as
   const result = await niceBackendFetch("/api/v1/auth/otp/sign-in", {
     accessType: "client", method: "POST", body: { code },
   });
-  expect(result.body.code).toBe("VERIFICATION_CODE_NOT_FOUND");
+  expect(result).toMatchObject({ status: 404, body: { code: "VERIFICATION_CODE_NOT_FOUND" } });
 });

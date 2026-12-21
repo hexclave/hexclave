@@ -129,7 +129,7 @@ function MfaForm({ onSuccess, onCancel }: {
     return (
       <div className="flex flex-col gap-4 text-center">
         <p role="alert">{t("Too many attempts. Wait 10 minutes, then start sign-in again.")}</p>
-        <Button onClick={onCancel ?? (() => hexclaveApp.redirectToSignIn({ replace: true, noRedirectBack: true }))}>
+        <Button onClick={() => hexclaveApp.redirectToSignIn({ replace: true, noRedirectBack: true })}>
           {t("Sign in again")}
         </Button>
       </div>
