@@ -78,7 +78,7 @@ export function PasswordSection(props?: {
       }
     } catch (error) {
       if (!KnownErrors.AuthRateLimitExceeded.isInstance(error)) throw error;
-      setError('oldPassword', { type: 'manual', message: error.humanReadableMessage });
+      setError(user.hasPassword ? 'oldPassword' : 'newPassword', { type: 'manual', message: error.humanReadableMessage });
     } finally {
       setLoading(false);
     }

@@ -25,3 +25,19 @@ it("groups email case variants but isolates tenants, users and operations", asyn
   await limitAuthAttempts(tenant, "otp-send", { email: "another@example.com" });
   await limitAuthAttempts(tenant, "otp-verify", { email });
 });
+
+it("keeps the email budget through signup and shares the user budget across addresses", async () => {
+  const tenant = randomUUID();
+  const userId = randomUUID();
+  const email = "signup@example.com";
+  const limited = { statusCode: 429, errorCode: "AUTH_RATE_LIMIT_EXCEEDED" };
+  await limitAuthAttempts(tenant, "otp-send", { email });
+  for (let i = 0; i < 4; i++) {
+    await limitAuthAttempts(tenant, "otp-send", { email, userId });
+  }
+  await expect(limitAuthAttempts(tenant, "otp-send", { email, userId })).rejects.toMatchObject(limited);
+  await limitAuthAttempts(tenant, "otp-send", { email: "second@example.com", userId });
+  await expect(limitAuthAttempts(tenant, "otp-send", { email: "third@example.com", userId })).rejects.toMatchObject(limited);
+  await limitAuthAttempts(tenant, "otp-send", { userId: randomUUID() });
+  await limitAuthAttempts(randomUUID(), "otp-send", { userId });
+});

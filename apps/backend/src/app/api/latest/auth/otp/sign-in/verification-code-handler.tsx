@@ -89,7 +89,7 @@ export const signInVerificationCodeHandler = createVerificationCodeHandler({
   complianceSignInAttempt: true,
   lookupByNonce: true,
   async limitAttempt(tenancy, method) {
-    await limitAuthAttempts(tenancy.id, "otp-verify", method.user_id ? { userId: method.user_id } : { email: method.email });
+    await limitAuthAttempts(tenancy.id, "otp-verify", { email: method.email, userId: method.user_id });
   },
   response: yupObject({
     statusCode: yupNumber().oneOf([200]).defined(),

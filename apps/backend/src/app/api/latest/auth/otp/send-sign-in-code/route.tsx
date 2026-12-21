@@ -43,7 +43,7 @@ export const POST = createSmartRouteHandler({
 
     const { requestContext, turnstileAssessment } = await getRequestContextAndBotChallengeAssessment(botChallenge, "send_magic_link_email", tenancy);
 
-    await limitAuthAttempts(tenancy.id, "otp-send", user ? { userId: user.id } : { email });
+    await limitAuthAttempts(tenancy.id, "otp-send", { email, userId: user?.id });
     const { nonce } = await signInVerificationCodeHandler.sendCode(
       {
         tenancy,

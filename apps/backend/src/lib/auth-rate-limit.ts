@@ -16,13 +16,23 @@ const limits = {
 export async function limitAuthAttempts(
   tenancyId: string,
   operation: keyof typeof limits,
-  subject: { userId: string } | { email: string },
+  subject: { userId: string } | { email: string, userId?: string },
 ) {
-  const identity = "userId" in subject ? ["user", subject.userId] : ["email", subject.email.trim().toLowerCase()];
-  const keyHash = createHmac("sha256", getEnvVariable("STACK_SERVER_SECRET"))
-    .update(JSON.stringify(["auth", tenancyId, ...identity]))
-    .digest("hex");
-  if (!await consumeRateLimit({ keyHash, operation, windowMs: 10 * 60_000, limit: limits[operation] })) {
-    throw new KnownErrors.AuthRateLimitExceeded();
+  // The address stays stable through signup. Once known, also count the
+  // account so switching between its email addresses cannot reset the limit.
+  if ("email" in subject) {
+    await charge("email", subject.email.trim().toLowerCase());
+  }
+  if (subject.userId !== undefined) {
+    await charge("user", subject.userId);
+  }
+
+  async function charge(kind: "user" | "email", value: string) {
+    const keyHash = createHmac("sha256", getEnvVariable("STACK_SERVER_SECRET"))
+      .update(JSON.stringify(["auth", tenancyId, kind, value]))
+      .digest("hex");
+    if (!await consumeRateLimit({ keyHash, operation, windowMs: 10 * 60_000, limit: limits[operation] })) {
+      throw new KnownErrors.AuthRateLimitExceeded();
+    }
   }
 }
