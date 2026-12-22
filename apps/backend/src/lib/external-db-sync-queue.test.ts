@@ -223,25 +223,25 @@ describe("recordExternalDbSyncDeletion", () => {
         await tx.emailOutbox.delete({
           where: { tenancyId_id: { tenancyId, id } },
         });
-      });
 
-      // Read from primary because the tombstone was just committed and replica lag would make this assertion flaky.
-      const tombstones = await globalPrismaClient.$queryRaw<{
-        primaryKey: { tenancyId: string, id: string },
-        shouldUpdateSequenceId: boolean,
-      }[]>`
-        SELECT "primaryKey", "shouldUpdateSequenceId"
-        FROM "DeletedRow"
-        WHERE "tableName" = 'EmailOutbox'
-          AND "tenancyId" = ${tenancyId}::uuid
-          AND "primaryKey"->>'id' = ${id}
-        ORDER BY "sequenceId" DESC
-        LIMIT 1
-      `;
-      expect(tombstones).toHaveLength(1);
-      expect(tombstones[0]).toMatchObject({
-        primaryKey: { tenancyId, id },
-        shouldUpdateSequenceId: true,
+        // After commit the sequencer can immediately clear shouldUpdateSequenceId.
+        const tombstones = await tx.$queryRaw<{
+          primaryKey: { tenancyId: string, id: string },
+          shouldUpdateSequenceId: boolean,
+        }[]>`
+          SELECT "primaryKey", "shouldUpdateSequenceId"
+          FROM "DeletedRow"
+          WHERE "tableName" = 'EmailOutbox'
+            AND "tenancyId" = ${tenancyId}::uuid
+            AND "primaryKey"->>'id' = ${id}
+          ORDER BY "sequenceId" DESC
+          LIMIT 1
+        `;
+        expect(tombstones).toHaveLength(1);
+        expect(tombstones[0]).toMatchObject({
+          primaryKey: { tenancyId, id },
+          shouldUpdateSequenceId: true,
+        });
       });
       expect(await globalPrismaClient.emailOutbox.findUnique({
         where: { tenancyId_id: { tenancyId, id } },

@@ -1,5 +1,5 @@
 import { getClickhouseAdminClient } from "@/lib/clickhouse";
-import { CLICKHOUSE_COLUMN_NORMALIZERS } from "@/lib/external-db-sync";
+import { CLICKHOUSE_COLUMN_NORMALIZERS, isTeamSyncCheckpoint } from "@/lib/external-db-sync";
 import type { Tenancy } from "@/lib/tenancies";
 import { getPrismaClientForTenancy } from "@/prisma-client";
 import { DEFAULT_DB_SYNC_MAPPINGS } from "@hexclave/shared/dist/config/db-sync-mappings";
@@ -175,6 +175,7 @@ export async function verifyClickhouseSync(options: {
         if (batch.length === 0) break;
 
         for (const row of batch) {
+          if (isTeamSyncCheckpoint(mappingName, row)) continue;
           const syncIsDeleted = row.sync_is_deleted;
           if (syncIsDeleted === true || syncIsDeleted === "true") continue;
 
