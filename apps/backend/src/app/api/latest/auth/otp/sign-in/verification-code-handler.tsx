@@ -98,7 +98,7 @@ export const signInVerificationCodeHandler = createVerificationCodeHandler({
       tenancyId: tenancy.id, type: "EMAIL", value: method.email,
     });
     const userId = channel?.projectUser.projectUserId;
-    if (method.user_id !== undefined && method.user_id !== userId) {
+    if ((channel && !channel.isVerified) || (method.user_id !== undefined && method.user_id !== userId)) {
       throw new KnownErrors.VerificationCodeNotFound();
     }
     await limitAuthAttempts(tenancy.id, "otp-verify", { email: method.email, userId, codeId, isPreflight });

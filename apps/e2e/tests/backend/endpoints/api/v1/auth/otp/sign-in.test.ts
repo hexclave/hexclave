@@ -445,6 +445,24 @@ it("shares the OTP budget across resends and check-code without revealing a corr
   expect((await submit(correct, false)).status).toBe(200);
 });
 
+it("rejects a signup code when its email has since become an unverified auth contact", async ({ expect }) => {
+  const { sendSignInCodeResponse } = await Auth.Otp.sendSignInCode();
+  const code = await Auth.Otp.getSignInCodeFromMailbox(sendSignInCodeResponse.body.nonce);
+  const owner = await niceBackendFetch("/api/v1/users", {
+    accessType: "server", method: "POST",
+    body: {
+      primary_email: backendContext.value.mailbox.emailAddress,
+      primary_email_auth_enabled: true,
+      primary_email_verified: false,
+    },
+  });
+  expect(owner.status).toBe(201);
+  for (const path of ["/api/v1/auth/otp/sign-in/check-code", "/api/v1/auth/otp/sign-in"]) {
+    const result = await niceBackendFetch(path, { accessType: "client", method: "POST", body: { code } });
+    expect(result).toMatchObject({ status: 404, body: { code: "VERIFICATION_CODE_NOT_FOUND" } });
+  }
+});
+
 it("rejects an outstanding code when the email moves to a different account", async ({ expect }) => {
   const createOwner = () => niceBackendFetch("/api/v1/users", {
     accessType: "server", method: "POST",
