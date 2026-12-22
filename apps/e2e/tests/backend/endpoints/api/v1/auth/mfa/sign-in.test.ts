@@ -142,3 +142,33 @@ it("should reject invalid totp codes", async ({ expect }) => {
     }
   `);
 });
+
+it("does not reset the TOTP budget when a new challenge is issued", async ({ expect }) => {
+  const { password } = await Auth.Password.signUpWithEmail();
+  const { totpSecret } = await Auth.Mfa.setupTotpMfa();
+  await Auth.signOut();
+  const challenge = async () => {
+    const response = await niceBackendFetch("/api/v1/auth/password/sign-in", {
+      method: "POST", accessType: "client", body: { email: backendContext.value.mailbox.emailAddress, password },
+    });
+    expect(response.body.code).toBe("MULTI_FACTOR_AUTHENTICATION_REQUIRED");
+    return response.body.details.attempt_code;
+  };
+  const verify = (code: string, totp: string) => niceBackendFetch("/api/v1/auth/mfa/sign-in", {
+    method: "POST", accessType: "client", body: { code, type: "totp", totp },
+  });
+  const first = await challenge();
+  const guesses = await Promise.all(Array.from({ length: 10 }, () => verify(first, "never-valid-totp")));
+  for (const guess of guesses) {
+    expect(guess.body.code).toBe("INVALID_TOTP_CODE");
+  }
+  const fresh = await challenge();
+  // Rejected requests must not exhaust the challenge's own 20 attempts.
+  const blocked = await Promise.all(Array.from({ length: 20 }, () => verify(fresh, "never-valid-totp")));
+  for (const response of blocked) {
+    expect(response.status).toBe(429);
+  }
+  expect(await verify(fresh, generateTOTP(totpSecret, 30, 6))).toMatchObject({
+    status: 429, body: { code: "AUTH_RATE_LIMIT_EXCEEDED" },
+  });
+});

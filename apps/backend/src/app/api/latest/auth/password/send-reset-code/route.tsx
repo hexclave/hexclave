@@ -1,3 +1,4 @@
+import { limitAuthAttempts } from "@/lib/auth-rate-limit";
 import { getAuthContactChannelWithEmailNormalization } from "@/lib/contact-channel";
 import { getPrismaClientForTenancy } from "@/prisma-client";
 import { createSmartRouteHandler } from "@/route-handlers/smart-route-handler";
@@ -47,6 +48,7 @@ export const POST = createSmartRouteHandler({
       },
     );
 
+    await limitAuthAttempts(tenancy.id, "reset-send", contactChannel ? { userId: contactChannel.projectUserId } : { email });
     if (!contactChannel) {
       await wait(2000 + Math.random() * 1000);
       return {

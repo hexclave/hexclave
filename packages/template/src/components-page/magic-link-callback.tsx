@@ -20,7 +20,7 @@ export function MagicLinkCallback(props: {
   const { t } = useTranslation();
   const hexclaveApp = useStackApp();
   const user = useUser();
-  const [result, setResult] = React.useState<Awaited<ReturnType<typeof hexclaveApp.signInWithMagicLink>> | null>(null);
+  const [result, setResult] = React.useState<Awaited<ReturnType<typeof hexclaveApp.signInWithMagicLink>> | "rate-limited" | null>(null);
 
   if (user) {
     return <PredefinedMessageCard type='signedIn' fullPage={!!props.fullPage} />;
@@ -48,23 +48,29 @@ export function MagicLinkCallback(props: {
     return invalidJsx;
   }
 
-  if (!result) {
+  if (!result || result === "rate-limited") {
     return <MessageCard
       title={t("Do you want to sign in?")}
       fullPage={!!props.fullPage}
       primaryButtonText={t("Sign in")}
       primaryAction={async () => {
-        const result = await hexclaveApp.signInWithMagicLink(props.searchParams?.code || throwErr("No magic link provided"));
-        setResult(result);
+        try {
+          setResult(await hexclaveApp.signInWithMagicLink(props.searchParams?.code || throwErr("No magic link provided")));
+        } catch (error) {
+          if (!KnownErrors.AuthRateLimitExceeded.isInstance(error)) throw error;
+          setResult("rate-limited");
+        }
       }}
       secondaryButtonText={t("Cancel")}
       secondaryAction={async () => {
         await hexclaveApp.redirectToHome();
       }}
-    />;
+    >
+      {result === "rate-limited" && <p role="alert">{t("Too many attempts. Please try again in 10 minutes.")}</p>}
+    </MessageCard>;
   } else {
     if (result.status === 'error') {
-      if (KnownErrors.VerificationCodeNotFound.isInstance(result.error)) {
+      if (KnownErrors.VerificationCodeNotFound.isInstance(result.error) || KnownErrors.VerificationCodeMaxAttemptsReached.isInstance(result.error)) {
         return invalidJsx;
       } else if (KnownErrors.VerificationCodeExpired.isInstance(result.error)) {
         return expiredJsx;

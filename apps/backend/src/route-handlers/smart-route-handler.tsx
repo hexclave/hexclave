@@ -197,12 +197,18 @@ export function handleApiRequest(handler: (req: Request, options: any, requestId
             if (shouldLogExtendedRequestDetails) console.debug(`For the error above with request ID ${requestId}, the full error is:`, errorToNiceString(statusError));
           }
 
+          // Older SDKs treat unknown codes as host failures and replay the
+          // request elsewhere. Keep the 429 but use their supported envelope.
+          const sdkRequest = req.headers.has("x-stack-client-version") && req.headers.has("x-stack-override-error-status");
+          const wireError = sdkRequest && KnownErrors.AuthRateLimitExceeded.isInstance(statusError)
+            ? new KnownErrors.UnsupportedError(statusError.errorCode)
+            : statusError;
           const res = await createResponse(req, requestId, {
             statusCode: statusError.statusCode,
             bodyType: "binary",
-            body: statusError.getBody(),
+            body: wireError.getBody(),
             headers: {
-              ...statusError.getHeaders(),
+              ...wireError.getHeaders(),
             },
           });
           return res;

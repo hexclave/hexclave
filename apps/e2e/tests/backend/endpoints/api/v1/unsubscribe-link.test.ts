@@ -278,3 +278,14 @@ export function EmailTemplate({ user, project }: Props) {
   // The email should NOT contain an unsubscribe link since Transactional category doesn't allow unsubscribe
   expect(sentEmail!.body?.html).not.toContain("unsubscribe");
 });
+
+it("rejects a sign-in code without consuming it as an unsubscribe link", async ({ expect }) => {
+  const { sendSignInCodeResponse } = await Auth.Otp.sendSignInCode();
+  const code = await Auth.Otp.getSignInCodeFromMailbox(sendSignInCodeResponse.body.nonce);
+  const unsubscribe = () => niceBackendFetch(`/api/v1/emails/unsubscribe-link?code=${code}`, {
+    method: "GET", accessType: "client",
+  });
+  expect((await unsubscribe()).status).toBe(404);
+  await Auth.Otp.signInWithCode(code);
+  expect((await unsubscribe()).status).toBe(404);
+});

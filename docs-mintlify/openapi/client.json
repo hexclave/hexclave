@@ -3350,7 +3350,7 @@
     "/auth/otp/sign-in/check-code": {
       "post": {
         "summary": "Check sign in code",
-        "description": "Check if a sign in code is valid without using it",
+        "description": "Check whether a sign-in code is currently valid without redeeming it. This counts as an attempt and does not reserve a later sign-in attempt. To sign in immediately, redeem the code directly.",
         "parameters": [],
         "requestBody": {
           "required": true,
