@@ -4,6 +4,25 @@
  */
 export const SEQUENCE_ALLOCATION_ADVISORY_LOCK_KEY = 178555;
 
+// The sequencer can number a deletion after a replacement with the same sync key.
+// Once the replacement is in the stream, a late deletion must not overwrite it.
+const memberDeletionStillApplies = `NOT EXISTS (
+  SELECT 1 FROM "TeamMember" live
+  WHERE live."tenancyId" = "DeletedRow"."tenancyId"
+    AND live."projectUserId" = ("DeletedRow"."primaryKey"->>'projectUserId')::uuid
+    AND live."teamId" = ("DeletedRow"."primaryKey"->>'teamId')::uuid
+    AND live."sequenceId" IS NOT NULL
+)`;
+
+const permissionDeletionStillApplies = `NOT EXISTS (
+  SELECT 1 FROM "TeamMemberDirectPermission" live
+  WHERE live."tenancyId" = "DeletedRow"."tenancyId"
+    AND live."projectUserId" = ("DeletedRow"."primaryKey"->>'projectUserId')::uuid
+    AND live."teamId" = ("DeletedRow"."primaryKey"->>'teamId')::uuid
+    AND live."permissionId" = "DeletedRow"."primaryKey"->>'permissionId'
+    AND live."sequenceId" IS NOT NULL
+)`;
+
 export const DEFAULT_DB_SYNC_MAPPINGS = {
   "users": {
     sourceTables: { "ProjectUser": "ProjectUser" },
@@ -746,6 +765,7 @@ export const DEFAULT_DB_SYNC_MAPPINGS = {
           WHERE
             "DeletedRow"."tenancyId" = $1::uuid
             AND "DeletedRow"."tableName" = 'TeamMember'
+            AND ${memberDeletionStillApplies}
         ) AS "_src"
         WHERE "sync_sequence_id" IS NOT NULL
           AND "sync_sequence_id" > $2::bigint
@@ -783,6 +803,7 @@ export const DEFAULT_DB_SYNC_MAPPINGS = {
         WHERE
           "DeletedRow"."tenancyId" = $1::uuid
           AND "DeletedRow"."tableName" = 'TeamMember'
+          AND ${memberDeletionStillApplies}
       ) AS "_src"
       WHERE "sequence_id" IS NOT NULL
         AND "sequence_id" > $2::bigint
@@ -911,6 +932,7 @@ export const DEFAULT_DB_SYNC_MAPPINGS = {
           WHERE
             "DeletedRow"."tenancyId" = $1::uuid
             AND "DeletedRow"."tableName" = 'TeamMemberDirectPermission'
+            AND ${permissionDeletionStillApplies}
         ) AS "_src"
         WHERE "sync_sequence_id" IS NOT NULL
           AND "sync_sequence_id" > $2::bigint
@@ -946,6 +968,7 @@ export const DEFAULT_DB_SYNC_MAPPINGS = {
         WHERE
           "DeletedRow"."tenancyId" = $1::uuid
           AND "DeletedRow"."tableName" = 'TeamMemberDirectPermission'
+          AND ${permissionDeletionStillApplies}
       ) AS "_src"
       WHERE "sequence_id" IS NOT NULL
         AND "sequence_id" > $2::bigint
