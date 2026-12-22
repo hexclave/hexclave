@@ -5,7 +5,8 @@
 export const SEQUENCE_ALLOCATION_ADVISORY_LOCK_KEY = 178555;
 
 // The sequencer can number a deletion after a replacement with the same sync key.
-// Once the replacement is in the stream, a late deletion must not overwrite it.
+// NULL is a checkpoint-only event: neither delete nor upsert, but still advance
+// past the obsolete deletion so a worker running older code cannot replay it.
 const memberDeletionStillApplies = `NOT EXISTS (
   SELECT 1 FROM "TeamMember" live
   WHERE live."tenancyId" = "DeletedRow"."tenancyId"
@@ -759,13 +760,12 @@ export const DEFAULT_DB_SYNC_MAPPINGS = {
             "DeletedRow"."deletedAt"::timestamp without time zone AS "created_at",
             "DeletedRow"."sequenceId" AS "sync_sequence_id",
             "DeletedRow"."tenancyId" AS "tenancyId",
-            true AS "sync_is_deleted"
+            CASE WHEN ${memberDeletionStillApplies} THEN true END AS "sync_is_deleted"
           FROM "DeletedRow"
           JOIN "Tenancy" ON "Tenancy"."id" = "DeletedRow"."tenancyId"
           WHERE
             "DeletedRow"."tenancyId" = $1::uuid
             AND "DeletedRow"."tableName" = 'TeamMember'
-            AND ${memberDeletionStillApplies}
         ) AS "_src"
         WHERE "sync_sequence_id" IS NOT NULL
           AND "sync_sequence_id" > $2::bigint
@@ -798,12 +798,11 @@ export const DEFAULT_DB_SYNC_MAPPINGS = {
           "DeletedRow"."deletedAt"::timestamp without time zone AS "created_at",
           "DeletedRow"."sequenceId" AS "sequence_id",
           "DeletedRow"."tenancyId",
-          true AS "is_deleted"
+          CASE WHEN ${memberDeletionStillApplies} THEN true END AS "is_deleted"
         FROM "DeletedRow"
         WHERE
           "DeletedRow"."tenancyId" = $1::uuid
           AND "DeletedRow"."tableName" = 'TeamMember'
-          AND ${memberDeletionStillApplies}
       ) AS "_src"
       WHERE "sequence_id" IS NOT NULL
         AND "sequence_id" > $2::bigint
@@ -926,13 +925,12 @@ export const DEFAULT_DB_SYNC_MAPPINGS = {
             "DeletedRow"."deletedAt"::timestamp without time zone AS "created_at",
             "DeletedRow"."sequenceId" AS "sync_sequence_id",
             "DeletedRow"."tenancyId" AS "tenancyId",
-            true AS "sync_is_deleted"
+            CASE WHEN ${permissionDeletionStillApplies} THEN true END AS "sync_is_deleted"
           FROM "DeletedRow"
           JOIN "Tenancy" ON "Tenancy"."id" = "DeletedRow"."tenancyId"
           WHERE
             "DeletedRow"."tenancyId" = $1::uuid
             AND "DeletedRow"."tableName" = 'TeamMemberDirectPermission'
-            AND ${permissionDeletionStillApplies}
         ) AS "_src"
         WHERE "sync_sequence_id" IS NOT NULL
           AND "sync_sequence_id" > $2::bigint
@@ -963,12 +961,11 @@ export const DEFAULT_DB_SYNC_MAPPINGS = {
           "DeletedRow"."deletedAt"::timestamp without time zone AS "created_at",
           "DeletedRow"."sequenceId" AS "sequence_id",
           "DeletedRow"."tenancyId",
-          true AS "is_deleted"
+          CASE WHEN ${permissionDeletionStillApplies} THEN true END AS "is_deleted"
         FROM "DeletedRow"
         WHERE
           "DeletedRow"."tenancyId" = $1::uuid
           AND "DeletedRow"."tableName" = 'TeamMemberDirectPermission'
-          AND ${permissionDeletionStillApplies}
       ) AS "_src"
       WHERE "sequence_id" IS NOT NULL
         AND "sequence_id" > $2::bigint

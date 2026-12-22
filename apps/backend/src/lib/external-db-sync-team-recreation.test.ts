@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { DEFAULT_DB_SYNC_MAPPINGS } from "@hexclave/shared/dist/config/db-sync-mappings";
 import { expect, it } from "vitest";
 import { globalPrismaClient, retryTransaction } from "@/prisma-client";
+import { isTeamSyncCheckpoint } from "./external-db-sync";
 import { getSoleTenancyFromProjectBranch } from "./tenancies";
 
 it("keeps recreated team members and grants when their old deletions are sequenced last", async () => {
@@ -28,26 +29,37 @@ it("keeps recreated team members and grants when their old deletions are sequenc
       INSERT INTO "DeletedRow" ("tenancyId", "tableName", "primaryKey", "sequenceId")
       SELECT ${tenancyId}::uuid, kind, jsonb_build_object('teamId', ${teamId}::uuid, 'projectUserId', uid, 'permissionId', perm), seq
       FROM (VALUES
-        ('TeamMember', ${userId}::uuid, NULL, 3),
-        ('TeamMemberDirectPermission', ${userId}::uuid, 'read', 4),
+        ('TeamMember', ${userId}::uuid, NULL, 9),
+        ('TeamMemberDirectPermission', ${userId}::uuid, 'read', 10),
         ('TeamMember', gen_random_uuid(), NULL, 5),
         ('TeamMemberDirectPermission', ${userId}::uuid, 'write', 6),
         ('TeamMember', ${pendingUserId}::uuid, NULL, 7),
         ('TeamMemberDirectPermission', ${pendingUserId}::uuid, 'read', 8)
       ) AS d(kind, uid, perm, seq)`;
 
-    for (const [mapping, live, deleted, pendingDeletion] of [
-      [DEFAULT_DB_SYNC_MAPPINGS.team_member_profiles, 1n, 5n, 7n],
-      [DEFAULT_DB_SYNC_MAPPINGS.team_permissions, 2n, 6n, 8n],
+    for (const [mapping, live, deleted, pendingDeletion, checkpoint] of [
+      [DEFAULT_DB_SYNC_MAPPINGS.team_member_profiles, 1n, 5n, 7n, 9n],
+      [DEFAULT_DB_SYNC_MAPPINGS.team_permissions, 2n, 6n, 8n, 10n],
     ] as const) {
       for (const query of [mapping.internalDbFetchQuery, mapping.internalDbFetchQueries.clickhouse]) {
-        const sequences = async (cursor: bigint) => {
-          const rows = await tx.$queryRawUnsafe<{ sequence_id?: bigint, sync_sequence_id?: bigint }[]>(query, tenancyId, cursor);
-          return rows.map(row => row.sequence_id ?? row.sync_sequence_id);
+        const fetch = async (cursor: bigint) => {
+          const rows = await tx.$queryRawUnsafe<Record<string, unknown>[]>(query, tenancyId, cursor);
+          return rows.map(row => ({
+            sequence: row.sequence_id ?? row.sync_sequence_id,
+            deleted: "is_deleted" in row ? row.is_deleted : row.sync_is_deleted,
+            checkpointOnly: "is_deleted" in row ? row.is_deleted === null : isTeamSyncCheckpoint(mapping.targetTable, row),
+          }));
         };
-        // Until a replacement can sync, its deletion must still reach the destination.
-        expect(await sequences(0n)).toEqual([live, deleted, pendingDeletion]);
-        expect(await sequences(2n)).toEqual([deleted, pendingDeletion]);
+        const tail = { sequence: checkpoint, deleted: null, checkpointOnly: true };
+        expect(await fetch(0n)).toEqual([
+          { sequence: live, deleted: false, checkpointOnly: false },
+          { sequence: deleted, deleted: true, checkpointOnly: false },
+          { sequence: pendingDeletion, deleted: true, checkpointOnly: false },
+          tail,
+        ]);
+        // A batch containing only the superseded deletion must still advance the cursor.
+        expect(await fetch(8n)).toEqual([tail]);
+        expect(await fetch(checkpoint)).toEqual([]);
       }
     }
   });

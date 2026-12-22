@@ -1424,6 +1424,10 @@ async function syncPostgresMapping(
   return throttled;
 }
 
+export function isTeamSyncCheckpoint(mappingId: string, row: Record<string, unknown>): boolean {
+  return (mappingId === "team_member_profiles" || mappingId === "team_permissions") && row.sync_is_deleted === null;
+}
+
 async function syncClickhouseMapping(
   client: ClickHouseClient,
   mappingId: string,
@@ -1476,7 +1480,8 @@ async function syncClickhouseMapping(
       await pushRowsToClickhouse(
         client,
         clickhouseTableName,
-        rows,
+        // Keep checkpoint-only rows in the batch for pagination and metadata below.
+        rows.filter(row => !isTeamSyncCheckpoint(mappingId, row)),
         tenancyId,
         mappingId,
       );
