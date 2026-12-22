@@ -1,3 +1,4 @@
+import { limitAuthAttempts } from "@/lib/auth-rate-limit";
 import { createAuthTokens } from "@/lib/tokens";
 import { logSignInAttemptInBackground } from "@/lib/compliance-events";
 import { isSignInProof } from "@/lib/team-identity-policy";
@@ -44,6 +45,10 @@ export const mfaVerificationCodeHandler = createVerificationCodeHandler({
     bodyType: yupString().oneOf(["json"]).defined(),
     body: signInResponseSchema.defined(),
   }),
+  async limitAttempt(tenancy, method, data) {
+    await limitAuthAttempts(tenancy.id, "totp-verify", { userId: data.user_id });
+    return method;
+  },
   async validate(tenancy, method, data, body) {
     const prisma = await getPrismaClientForTenancy(tenancy);
     const user = await prisma.projectUser.findUniqueOrThrow({

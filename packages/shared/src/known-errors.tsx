@@ -952,6 +952,16 @@ const VerificationCodeAlreadyUsed = createKnownErrorConstructor(
   () => [] as const,
 );
 
+const AuthRateLimitExceeded = createKnownErrorConstructor(
+  KnownError,
+  "AUTH_RATE_LIMIT_EXCEEDED",
+  () => [
+    429,
+    "Too many attempts. Please try again in 10 minutes.",
+  ] as const,
+  () => [] as const,
+);
+
 const VerificationCodeMaxAttemptsReached = createKnownErrorConstructor(
   VerificationCodeError,
   "VERIFICATION_CODE_MAX_ATTEMPTS_REACHED",
@@ -2032,6 +2042,7 @@ export const KnownErrors = {
   VerificationCodeNotFound,
   VerificationCodeExpired,
   VerificationCodeAlreadyUsed,
+  AuthRateLimitExceeded,
   VerificationCodeMaxAttemptsReached,
   PasswordConfirmationMismatch,
   EmailAlreadyVerified,

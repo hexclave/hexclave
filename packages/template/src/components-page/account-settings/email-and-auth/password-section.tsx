@@ -1,3 +1,4 @@
+import { KnownErrors } from "@hexclave/shared";
 import { yupResolver } from "@hookform/resolvers/yup";
 import { getPasswordError } from '@hexclave/shared/dist/helpers/password';
 import { passwordSchema as schemaFieldsPasswordSchema, yupObject, yupString } from "@hexclave/shared/dist/schema-fields";
@@ -75,6 +76,9 @@ export function PasswordSection(props?: {
         reset();
         setChangingPassword(false);
       }
+    } catch (error) {
+      if (!KnownErrors.AuthRateLimitExceeded.isInstance(error)) throw error;
+      setError(user.hasPassword ? 'oldPassword' : 'newPassword', { type: 'manual', message: t("Too many attempts. Please try again in 10 minutes.") });
     } finally {
       setLoading(false);
     }
