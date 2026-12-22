@@ -68,7 +68,8 @@ for (const [algorithm, expectedKey] of [
     // The JWKS publishes the configured algorithm's keys first, followed by the keys of all EC algorithms
     const jwks = await getJwks();
     const signingKeys = jwks.keys.filter((key) => key.alg === algorithm);
-    expect(signingKeys).toHaveLength(3);
+    // ES256 publishes both the legacy and current key for each of the three audiences.
+    expect(signingKeys).toHaveLength(algorithm === "ES256" ? 6 : 3);
     for (const key of signingKeys) {
       expect(key).toMatchObject(expectedKey);
       expect(key).not.toHaveProperty("d");
