@@ -7,6 +7,7 @@ import { getSoleTenancyFromProjectBranch } from "./tenancies";
 it("keeps recreated team members and grants when their old deletions are sequenced last", async () => {
   const tenancyId = (await getSoleTenancyFromProjectBranch("internal", "main")).id;
   const userId = randomUUID();
+  const pendingUserId = randomUUID();
   const teamId = randomUUID();
   await retryTransaction(globalPrismaClient, async (tx) => {
     // Isolate the source queries from the running sequencer and other tests.
@@ -15,10 +16,14 @@ it("keeps recreated team members and grants when their old deletions are sequenc
     await tx.$executeRaw`CREATE TEMP TABLE "DeletedRow" ON COMMIT DROP AS SELECT * FROM "DeletedRow" WITH NO DATA`;
     await tx.$executeRaw`
       INSERT INTO "TeamMember" ("tenancyId", "teamId", "projectUserId", "sequenceId")
-      VALUES (${tenancyId}::uuid, ${teamId}::uuid, ${userId}::uuid, 1)`;
+      VALUES
+        (${tenancyId}::uuid, ${teamId}::uuid, ${userId}::uuid, 1),
+        (${tenancyId}::uuid, ${teamId}::uuid, ${pendingUserId}::uuid, NULL)`;
     await tx.$executeRaw`
       INSERT INTO "TeamMemberDirectPermission" ("tenancyId", "teamId", "projectUserId", "permissionId", "sequenceId")
-      VALUES (${tenancyId}::uuid, ${teamId}::uuid, ${userId}::uuid, 'read', 2)`;
+      VALUES
+        (${tenancyId}::uuid, ${teamId}::uuid, ${userId}::uuid, 'read', 2),
+        (${tenancyId}::uuid, ${teamId}::uuid, ${pendingUserId}::uuid, 'read', NULL)`;
     await tx.$executeRaw`
       INSERT INTO "DeletedRow" ("tenancyId", "tableName", "primaryKey", "sequenceId")
       SELECT ${tenancyId}::uuid, kind, jsonb_build_object('teamId', ${teamId}::uuid, 'projectUserId', uid, 'permissionId', perm), seq
@@ -26,20 +31,23 @@ it("keeps recreated team members and grants when their old deletions are sequenc
         ('TeamMember', ${userId}::uuid, NULL, 3),
         ('TeamMemberDirectPermission', ${userId}::uuid, 'read', 4),
         ('TeamMember', gen_random_uuid(), NULL, 5),
-        ('TeamMemberDirectPermission', ${userId}::uuid, 'write', 6)
+        ('TeamMemberDirectPermission', ${userId}::uuid, 'write', 6),
+        ('TeamMember', ${pendingUserId}::uuid, NULL, 7),
+        ('TeamMemberDirectPermission', ${pendingUserId}::uuid, 'read', 8)
       ) AS d(kind, uid, perm, seq)`;
 
-    for (const [mapping, live, deleted] of [
-      [DEFAULT_DB_SYNC_MAPPINGS.team_member_profiles, 1n, 5n],
-      [DEFAULT_DB_SYNC_MAPPINGS.team_permissions, 2n, 6n],
+    for (const [mapping, live, deleted, pendingDeletion] of [
+      [DEFAULT_DB_SYNC_MAPPINGS.team_member_profiles, 1n, 5n, 7n],
+      [DEFAULT_DB_SYNC_MAPPINGS.team_permissions, 2n, 6n, 8n],
     ] as const) {
       for (const query of [mapping.internalDbFetchQuery, mapping.internalDbFetchQueries.clickhouse]) {
         const sequences = async (cursor: bigint) => {
           const rows = await tx.$queryRawUnsafe<{ sequence_id?: bigint, sync_sequence_id?: bigint }[]>(query, tenancyId, cursor);
           return rows.map(row => row.sequence_id ?? row.sync_sequence_id);
         };
-        expect(await sequences(0n)).toEqual([live, deleted]);
-        expect(await sequences(2n)).toEqual([deleted]);
+        // Until a replacement can sync, its deletion must still reach the destination.
+        expect(await sequences(0n)).toEqual([live, deleted, pendingDeletion]);
+        expect(await sequences(2n)).toEqual([deleted, pendingDeletion]);
       }
     }
   });
