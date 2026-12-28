@@ -64,6 +64,7 @@ function ListItemButtons({ buttons }: { buttons: DesignListItemButton[] }) {
               key={button.id}
               trigger={display === "icon" ? "icon" : "button"}
               triggerLabel={button.label}
+              triggerAriaLabel={button.ariaLabel}
               triggerIcon={display === "icon" ? button.icon : undefined}
               variant="actions"
               align="end"

@@ -52,7 +52,7 @@ function MemberListSectionInner(props: { team: Team }) {
 
       {error != null && <DesignAlert variant="error" title="Could not remove member" description={error} />}
 
-      <div ref={memberListRef} tabIndex={-1} className="border border-black/[0.06] dark:border-white/[0.06] rounded-xl overflow-hidden shadow-sm outline-none">
+      <div ref={memberListRef} tabIndex={-1} className="border border-black/[0.06] dark:border-white/[0.06] rounded-xl overflow-hidden shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
         <Table>
           <TableHeader className="bg-zinc-50/50 dark:bg-zinc-900/50">
             <TableRow className="border-b border-black/[0.06] dark:border-white/[0.06]">

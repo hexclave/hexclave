@@ -41,6 +41,8 @@ export type DesignMenuToggleOption = {
 type DesignMenuBaseProps = {
   trigger?: DesignMenuTrigger,
   triggerLabel?: string,
+  /** Accessible name of the trigger, for when `triggerLabel` alone doesn't say what the menu acts on. */
+  triggerAriaLabel?: string,
   triggerIcon?: React.ReactNode,
   label?: string,
   withIcons?: boolean,
@@ -84,7 +86,7 @@ export function DesignMenu(props: DesignMenuProps) {
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         {trigger === "button" ? (
-          <DesignButton variant="outline" size="sm" className="h-8 px-3 rounded-lg">
+          <DesignButton variant="outline" size="sm" className="h-8 px-3 rounded-lg" aria-label={props.triggerAriaLabel}>
             {triggerLabel}
           </DesignButton>
         ) : (
@@ -92,7 +94,7 @@ export function DesignMenu(props: DesignMenuProps) {
             variant="ghost"
             size="sm"
             className="h-8 w-8 p-0 rounded-lg text-muted-foreground hover:text-foreground hover:bg-foreground/[0.05]"
-            aria-label={triggerLabel}
+            aria-label={props.triggerAriaLabel ?? triggerLabel}
           >
             {triggerIcon}
           </DesignButton>

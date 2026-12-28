@@ -72,7 +72,12 @@ describe("dashboard team member management", () => {
 
   it("does not offer self-removal and requires confirmation before removing someone else", async () => {
     const { removeUser, onRemoved } = setup();
-    expect(screen.getAllByRole("button", { name: "Remove Other admin from team" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: /^Remove .* from team$/ }).map(button => button.getAttribute("aria-label"))).toMatchInlineSnapshot(`
+      [
+        "Remove Other admin from team",
+        "Remove Third member from team",
+      ]
+    `);
     fireEvent.click(screen.getByRole("button", { name: "Remove Other admin from team" }));
     expect(screen.getByRole("dialog").textContent).toContain("all projects it owns");
     expect(removeUser).not.toHaveBeenCalled();

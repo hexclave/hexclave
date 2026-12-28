@@ -20,7 +20,7 @@ export function TeamMemberManagement(props: {
     <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Current members</h3>
     <p className="text-xs text-muted-foreground">Members can access every project owned by this team. Removing a member does not cancel purchased seats.</p>
     {error != null && <DesignAlert variant="error" title="Could not remove member" description={error} />}
-    <div ref={memberListRef} tabIndex={-1} className="max-h-64 overflow-y-auto outline-none">
+    <div ref={memberListRef} tabIndex={-1} className="max-h-64 overflow-y-auto rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring">
       {props.members.map(member => <DesignListItemRow
         key={member.id}
         size="sm"
