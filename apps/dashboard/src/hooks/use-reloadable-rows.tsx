@@ -16,11 +16,15 @@ type LoadedRows<T> = RowsState<T> & { load: () => Promise<T[]> };
  */
 export function useReloadableRows<T>(load: () => Promise<T[]>) {
   const [loaded, setLoaded] = useState<LoadedRows<T> | null>(null);
+  const latestLoadRef = useRef(load);
   const latestRequestRef = useRef(0);
   // Starting a request makes the results of all earlier ones be ignored
   const startRequest = useCallback(() => ++latestRequestRef.current, []);
 
   const reload = useCallback(async () => {
+    // Not the `load` from the render that `reload` was taken from: a mutation can still be running when the loader
+    // changes, and reloading with the old one afterwards would replace the current loader's rows
+    const load = latestLoadRef.current;
     const request = startRequest();
     const result = await Result.fromThrowingAsync(load);
     if (request !== latestRequestRef.current) return;
@@ -30,14 +34,15 @@ export function useReloadableRows<T>(load: () => Promise<T[]>) {
       return;
     }
     setLoaded({ load, status: "ok", rows: result.data });
-  }, [load, startRequest]);
+  }, [startRequest]);
 
   useEffect(() => {
+    latestLoadRef.current = load;
     runAsynchronously(reload());
     return () => {
       startRequest();
     };
-  }, [reload, startRequest]);
+  }, [load, reload, startRequest]);
 
   // Checked while rendering, as resetting the state in an effect would still show the previous loader's rows (for example
   // another user's sessions) for one render

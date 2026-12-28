@@ -122,6 +122,34 @@ it("doesn't close another session's dialog when an earlier, dismissed one finish
   await waitFor(() => expect(user.revokeSession).toHaveBeenLastCalledWith("2"));
 });
 
+it("keeps showing a session's error when an earlier, dismissed sign-out fails later", async () => {
+  const user = createUser([createSession("1", "Zurich"), createSession("2", "Geneva")]);
+  let failFirst = () => {};
+  user.revokeSession.mockImplementationOnce(async () => await new Promise<void>((_, reject) => {
+    failFirst = () => reject(new Error("first"));
+  }));
+  user.revokeSession.mockRejectedValueOnce(new Error("second"));
+  render(<UserSessionsSection user={user} />);
+  await screen.findByText("Zurich, CH");
+
+  fireEvent.click(screen.getAllByRole("button", { name: "Sign out" })[0]);
+  const firstDialog = within(await screen.findByRole("dialog"));
+  fireEvent.click(firstDialog.getByRole("button", { name: "Sign out" }));
+  await waitFor(() => expect(user.revokeSession).toHaveBeenCalledWith("1"));
+  fireEvent.click(firstDialog.getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+  fireEvent.click(screen.getAllByRole("button", { name: "Sign out" })[1]);
+  const secondDialog = within(await screen.findByRole("dialog"));
+  fireEvent.click(secondDialog.getByRole("button", { name: "Sign out" }));
+  await secondDialog.findByText("Couldn't sign out 1 session");
+  const loadsBefore = user.getActiveSessions.mock.calls.length;
+  await act(async () => failFirst());
+  await waitFor(() => expect(user.getActiveSessions.mock.calls.length).toBeGreaterThan(loadsBefore));
+  await act(async () => {});
+  expect(secondDialog.getByText("Couldn't sign out 1 session")).toBeTruthy();
+});
+
 it("shows a load failure instead of an empty list, and can retry", async () => {
   const user = createUser([createSession("1", "Zurich")]);
   user.getActiveSessions.mockRejectedValueOnce(new Error("secret details"));
