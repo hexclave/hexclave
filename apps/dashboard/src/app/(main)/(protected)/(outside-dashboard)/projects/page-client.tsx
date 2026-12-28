@@ -653,6 +653,13 @@ type TeamAddUserDialogData = Awaited<ReturnType<typeof loadTeamDialogData>>;
 
 function TeamAddUserDialog(props: { team: Team }) {
   const user = useUser({ or: "redirect" });
+  // Everything in the dialog builds on the member list, which can't be loaded without this permission.
+  const canReadMembers = user.usePermission(props.team, "$read_members") != null;
+  return canReadMembers ? <TeamAddUserDialogInner team={props.team} /> : null;
+}
+
+function TeamAddUserDialogInner(props: { team: Team }) {
+  const user = useUser({ or: "redirect" });
   const removeMembersPermission = user.usePermission(props.team, "$remove_members");
   const canManageBilling = user.usePermission(props.team, "team_admin") != null;
   const [teamSettingsId, setTeamSettingsId] = useQueryState("team_settings");

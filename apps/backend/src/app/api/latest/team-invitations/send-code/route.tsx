@@ -59,7 +59,7 @@ export const POST = createSmartRouteHandler({
         team_id: body.team_id,
       },
       method: {
-        // Contact channels are stored normalized, and invitations are matched to users by comparing the two exactly
+        // Invitations are matched to users by comparing this to their contact channels, see getInvitationEmailsForContactChannel
         email: normalizeEmail(body.email),
       },
       callbackUrl: body.callback_url,

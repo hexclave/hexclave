@@ -317,6 +317,16 @@ it("lists invoices across the project, filters by customer, and paginates", asyn
   expect(secondPage.body.items.map((invoice: { id: string }) => invoice.id)).toEqual([all.body.items[2].id]);
   expect(secondPage.body.next_cursor).toBe(null);
 
+  // A page that ends exactly at the last invoice doesn't point to an empty next page.
+  const exactPage = await niceBackendFetch("/api/latest/internal/payments/invoices?limit=3", { accessType: "admin" });
+  expect(exactPage.body.items).toHaveLength(3);
+  expect(exactPage.body.next_cursor).toBe(null);
+
+  // Cursors only work with the filter they came from.
+  const otherCustomersCursor = await niceBackendFetch(`/api/latest/internal/payments/invoices?customer_type=user&customer_id=${alice.userId}&cursor=${all.body.items[0].id}`, { accessType: "admin" });
+  expect(otherCustomersCursor.status).toBe(400);
+  expect(otherCustomersCursor.body).toBe("Invalid cursor");
+
   // The client-facing per-customer route reads the same rows (it shares the
   // query helper), scoped to the signed-in customer.
   const clientList = await niceBackendFetch(`/api/latest/payments/invoices/user/${bob.userId}`, { accessType: "client" });
@@ -338,6 +348,9 @@ it("lists invoices across the project, filters by customer, and paginates", asyn
       "headers": Headers { <some fields may have been hidden> },
     }
   `);
+  const clientListWithEmptyCursor = await niceBackendFetch(`/api/latest/payments/invoices/user/${bob.userId}?cursor=`, { accessType: "client" });
+  expect(clientListWithEmptyCursor.status).toBe(200);
+  expect(clientListWithEmptyCursor.body).toEqual(clientList.body);
 }, 60_000);
 
 it("reports the subscription's current product on invoices from before a plan switch", async ({ expect }) => {

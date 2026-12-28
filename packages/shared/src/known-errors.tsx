@@ -1134,6 +1134,13 @@ const TeamMembershipNotFound = createKnownErrorConstructor(
   (json: any) => [json.team_id, json.user_id] as const,
 );
 
+const TeamMemberManagedByScim = createKnownErrorConstructor(
+  KnownError,
+  "TEAM_MEMBER_MANAGED_BY_SCIM",
+  (): [number, string] => [409, "Deactivate this member in the SCIM directory before removing them."],
+  (): [] => [],
+);
+
 const CannotRemoveLastDashboardTeamMember = createKnownErrorConstructor(
   KnownError,
   "CANNOT_REMOVE_LAST_DASHBOARD_TEAM_MEMBER",
@@ -2070,6 +2077,7 @@ export const KnownErrors = {
   ContainedPermissionNotFound,
   TeamNotFound,
   TeamMembershipNotFound,
+  TeamMemberManagedByScim,
   CannotRemoveLastDashboardTeamMember,
   CannotRemoveLastDashboardTeamManager,
   TeamInvitationRestrictedUserNotAllowed,

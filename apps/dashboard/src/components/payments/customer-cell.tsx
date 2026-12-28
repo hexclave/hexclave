@@ -37,12 +37,22 @@ export function CustomerCell({ customerType, customerId }: { customerType: Custo
   );
 }
 
+/** For users and teams that no longer exist. Their payments still do, so show the id to keep rows distinguishable. */
+function UnknownCustomerCell({ customerId }: { customerId: string }) {
+  return (
+    <div className="flex items-center gap-2 max-w-40" title={customerId}>
+      <AvatarCell fallback='?' />
+      <span className="truncate font-mono text-xs">{customerId}</span>
+    </div>
+  );
+}
+
 function UserAvatarCell({ userId }: { userId: string }) {
   const app = useAdminApp();
   const user = app.useUser(userId);
 
   if (!user) {
-    return <AvatarCell fallback='?' />;
+    return <UnknownCustomerCell customerId={userId} />;
   }
   return (
     <Link href={`/projects/${encodeURIComponent(app.projectId)}/users/${encodeURIComponent(userId)}`}>
@@ -51,7 +61,7 @@ function UserAvatarCell({ userId }: { userId: string }) {
           src={user.profileImageUrl ?? undefined}
           fallback={user.displayName?.charAt(0) ?? user.primaryEmail?.charAt(0) ?? '?'}
         />
-        {user.displayName ?? user.primaryEmail}
+        {user.displayName ?? user.primaryEmail ?? userId}
       </div>
     </Link>
   );
@@ -61,7 +71,7 @@ function TeamAvatarCell({ teamId }: { teamId: string }) {
   const app = useAdminApp();
   const team = app.useTeam(teamId);
   if (!team) {
-    return <AvatarCell fallback='?' />;
+    return <UnknownCustomerCell customerId={teamId} />;
   }
   return (
     <Link href={`/projects/${encodeURIComponent(app.projectId)}/teams/${encodeURIComponent(teamId)}`}>

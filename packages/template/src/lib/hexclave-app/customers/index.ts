@@ -107,7 +107,7 @@ export type AdminInvoice = {
    */
   currentProductId: string | null,
   currentProductDisplayName: string | null,
-  /** True for the first invoice of a subscription, false for renewals. */
+  /** True for the first invoice of a subscription, false for later ones (eg. renewals and prorations). */
   isSubscriptionCreationInvoice: boolean,
   status: CustomerInvoiceStatus,
   /** In the currency's smallest unit (eg. cents), as reported by Stripe. */

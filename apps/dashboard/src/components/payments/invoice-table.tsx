@@ -91,7 +91,8 @@ function createInvoiceColumns(options: { showCustomer: boolean }): DataGridColum
             {row.currentProductDisplayName ?? row.currentProductId ?? 'Unknown product'}
           </span>
           <span className="truncate text-xs text-muted-foreground">
-            {row.isSubscriptionCreationInvoice ? 'New subscription' : 'Renewal'}
+            {/* Not "Renewal", as this also covers eg. prorations after a plan switch */}
+            {row.isSubscriptionCreationInvoice ? 'New subscription' : 'Existing subscription'}
           </span>
         </div>
       ),

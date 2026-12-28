@@ -14,7 +14,7 @@ import {
 } from "@/components/ui/table";
 import { Team, useUser } from "@hexclave/next";
 import { Trash, User } from "@phosphor-icons/react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 export function TeamMemberListSection(props: { team: Team }) {
   const user = useUser({ or: 'redirect' });
@@ -36,6 +36,7 @@ function MemberListSectionInner(props: { team: Team }) {
   const users = props.team.useUsers();
   const [selectedMember, setSelectedMember] = useState<RemovableTeamMember | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const memberListRef = useRef<HTMLDivElement>(null);
   const columnCount = canRemoveMembers ? 3 : 2;
 
   return (
@@ -51,7 +52,7 @@ function MemberListSectionInner(props: { team: Team }) {
 
       {error != null && <DesignAlert variant="error" title="Could not remove member" description={error} />}
 
-      <div className="border border-black/[0.06] dark:border-white/[0.06] rounded-xl overflow-hidden shadow-sm">
+      <div ref={memberListRef} tabIndex={-1} className="border border-black/[0.06] dark:border-white/[0.06] rounded-xl overflow-hidden shadow-sm outline-none">
         <Table>
           <TableHeader className="bg-zinc-50/50 dark:bg-zinc-900/50">
             <TableRow className="border-b border-black/[0.06] dark:border-white/[0.06]">
@@ -123,6 +124,7 @@ function MemberListSectionInner(props: { team: Team }) {
         // updates on its own; nothing else to reload here.
         onRemoved={async () => {}}
         onError={setError}
+        memberListRef={memberListRef}
       />}
     </div>
   );

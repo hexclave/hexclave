@@ -1,6 +1,6 @@
 import { createSmartRouteHandler } from "@/route-handlers/smart-route-handler";
 import { ensureClientCanAccessCustomer } from "@/lib/payments";
-import { listSubscriptionInvoices, normalizeInvoiceStatus } from "@/lib/payments/invoices";
+import { listCustomerInvoices, normalizeInvoiceStatus } from "@/lib/payments/invoices";
 import { getPrismaClientForTenancy } from "@/prisma-client";
 import { customerInvoicesListResponseSchema } from "@hexclave/shared/dist/interface/crud/invoices";
 import { adaptSchema, clientOrHigherAuthTypeSchema, yupNumber, yupObject, yupString } from "@hexclave/shared/dist/schema-fields";
@@ -45,11 +45,12 @@ export const GET = createSmartRouteHandler({
 
     const prisma = await getPrismaClientForTenancy(auth.tenancy);
     const limit = yupNumber().min(1).max(100).optional().default(10).validateSync(query.limit);
-    const { invoices, nextCursor } = await listSubscriptionInvoices({
+    const { invoices, nextCursor } = await listCustomerInvoices({
       prisma,
       tenancyId: auth.tenancy.id,
       customer: { customerType: params.customer_type, customerId: params.customer_id },
-      cursor: query.cursor,
+      // This route has always treated an empty cursor (`?cursor=`) as the first page
+      cursor: query.cursor === "" ? undefined : query.cursor,
       limit,
     });
 

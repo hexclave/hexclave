@@ -43,6 +43,11 @@ export type ActionDialogProps = {
    */
   keepOpenOnOutsideInteraction?: boolean,
   /**
+   * Called when focus is about to move out of the closing dialog. By default it returns to `trigger`, so dialogs that
+   * are opened without one should call `event.preventDefault()` here and focus something themselves.
+   */
+  onCloseAutoFocus?: (event: Event) => void,
+  /**
    * Extra classes merged onto the dialog's content surface. Useful for variant chrome
    * (border, ring, bg, shadow, padding, rounded, etc.).
    */
@@ -97,6 +102,7 @@ export function ActionDialog(props: ActionDialogProps) {
       hideTopCloseButton={props.preventClose}
       className={props.contentClassName}
       contentProps={{
+        onCloseAutoFocus: props.onCloseAutoFocus,
         onInteractOutside: blockDismissOnOutside ? (e) => e.preventDefault() : undefined,
         onPointerDownOutside: blockDismissOnOutside ? (e) => e.preventDefault() : undefined,
         onFocusOutside: blockDismissOnOutside ? (e) => e.preventDefault() : undefined,

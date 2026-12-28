@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { KnownError, KnownErrors } from "./known-errors";
 
-describe("dashboard team membership safeguards", () => {
+describe("team member removal errors", () => {
   it.each([
+    KnownErrors.TeamMemberManagedByScim,
     KnownErrors.CannotRemoveLastDashboardTeamMember,
     KnownErrors.CannotRemoveLastDashboardTeamManager,
   ])("round-trips $errorCode through the SDK error format", ErrorType => {

@@ -43,6 +43,7 @@ describe("team dialog data", () => {
     expect(team.getItem).toHaveBeenCalledWith("dashboard_admins");
     expect(team.listProducts).toHaveBeenCalledOnce();
     expect(listInvitations).toHaveBeenCalledWith("team");
+    expect(getArePlanLimitsEnforced).toHaveBeenCalledOnce();
   });
 
   it("does not silently replace failed member requests with an empty list", async () => {

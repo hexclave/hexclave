@@ -13,7 +13,7 @@ import { runAsynchronouslyAndWaitUntil } from "@/utils/background-tasks";
 import { KnownErrors } from "@hexclave/shared";
 import { teamMembershipsCrud } from "@hexclave/shared/dist/interface/crud/team-memberships";
 import { userIdOrMeSchema, yupObject, yupString } from "@hexclave/shared/dist/schema-fields";
-import { StatusError, throwErr } from "@hexclave/shared/dist/utils/errors";
+import { throwErr } from "@hexclave/shared/dist/utils/errors";
 import { createLazyProxy } from "@hexclave/shared/dist/utils/proxies";
 
 
@@ -185,7 +185,7 @@ export const teamMembershipsCrudHandlers = createLazyProxy(() => createCrudHandl
       const binding = await tx.teamDirectoryUser.findFirst({
         where: { ...key, projectUserId: params.user_id, active: true }, select: { id: true },
       });
-      if (binding) throw new StatusError(StatusError.Conflict, 'Deactivate this member in the SCIM directory before removing them.');
+      if (binding) throw new KnownErrors.TeamMemberManagedByScim();
 
       // The team lock above serializes concurrent removals, so two of them can't both pass these checks and leave the
       // team without members or without anyone who can remove members.

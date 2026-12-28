@@ -1376,3 +1376,42 @@ it("matches invitations to users regardless of the casing of the invited email",
   const teamsResponse = await niceBackendFetch("/api/v1/teams?user_id=me", { accessType: "client" });
   expect(teamsResponse.body.items.map((team: { id: string }) => team.id)).toContain(teamId);
 });
+
+it("matches invitations to users whose contact channel isn't normalized", async ({ expect }) => {
+  await Project.createAndSwitch();
+  await Auth.fastSignUp();
+  const { teamId } = await Team.create();
+  const { userId } = await Auth.fastSignUpWithEmail();
+
+  const channelsResponse = await niceBackendFetch("/api/v1/contact-channels?user_id=me", { accessType: "client" });
+  const channel = channelsResponse.body.items[0];
+  const mixedCaseEmail = channel.value.toUpperCase();
+  // Updating the value without passing the type stores it as is.
+  const updateResponse = await niceBackendFetch(`/api/v1/contact-channels/${userId}/${channel.id}`, {
+    method: "PATCH",
+    accessType: "server",
+    body: { value: mixedCaseEmail, is_verified: true },
+  });
+  expect(updateResponse.status).toBe(200);
+  expect(updateResponse.body.value).toBe(mixedCaseEmail);
+
+  const sendInvitationResponse = await niceBackendFetch("/api/v1/team-invitations/send-code", {
+    method: "POST",
+    accessType: "server",
+    body: {
+      email: mixedCaseEmail,
+      team_id: teamId,
+      callback_url: "http://localhost:12345/some-callback-url",
+    },
+  });
+  expect(sendInvitationResponse.status).toBe(200);
+
+  const listResponse = await niceBackendFetch("/api/v1/team-invitations?user_id=me", { accessType: "client" });
+  expect(listResponse.body.items.map((invitation: { id: string }) => invitation.id)).toEqual([sendInvitationResponse.body.id]);
+
+  const acceptResponse = await niceBackendFetch(`/api/v1/team-invitations/${sendInvitationResponse.body.id}/accept?user_id=me`, {
+    accessType: "client",
+    method: "POST",
+  });
+  expect(acceptResponse.status).toBe(200);
+});

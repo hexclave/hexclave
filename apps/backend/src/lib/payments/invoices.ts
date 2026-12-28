@@ -20,27 +20,36 @@ export type InvoiceCustomerFilter = {
   customerId: string,
 };
 
-export async function listSubscriptionInvoices(options: {
+type InvoicePageOptions = {
   prisma: PrismaClientTransaction,
   tenancyId: string,
   customer: InvoiceCustomerFilter | null,
   cursor: string | undefined,
   limit: number,
-}) {
-  const { prisma, tenancyId, cursor, limit } = options;
+};
 
-  // Keyset pagination over (createdAt DESC, id DESC); the cursor is the id of
-  // the last invoice on the previous page. This uses the
-  // (tenancyId, createdAt) index, so listing the whole project stays cheap.
-  let paginationWhere: Prisma.SubscriptionInvoiceWhereInput | undefined;
-  if (cursor !== undefined) {
-    const pivot = await prisma.subscriptionInvoice.findUnique({
-      where: {
-        tenancyId_id: {
-          tenancyId,
-          id: cursor,
-        },
+/**
+ * Keyset pagination over (createdAt DESC, id DESC); the cursor is the id of the
+ * last invoice on the previous page. This uses the (tenancyId, createdAt) index,
+ * so listing the whole project stays cheap.
+ */
+async function getInvoicePageQuery({ prisma, tenancyId, customer, cursor, limit }: InvoicePageOptions) {
+  const where: Prisma.SubscriptionInvoiceWhereInput = {
+    tenancyId,
+    ...(customer != null ? {
+      subscription: {
+        customerType: typedToUppercase(customer.customerType),
+        customerId: customer.customerId,
       },
+    } : {}),
+  };
+
+  let paginationWhere: Prisma.SubscriptionInvoiceWhereInput = {};
+  if (cursor !== undefined) {
+    // Looking the cursor up with the same filter rejects cursors from another customer's list, which would otherwise
+    // silently skip invoices.
+    const pivot = await prisma.subscriptionInvoice.findFirst({
+      where: { ...where, id: cursor },
       select: { createdAt: true },
     });
     if (pivot == null) {
@@ -54,17 +63,34 @@ export async function listSubscriptionInvoices(options: {
     };
   }
 
-  const invoices = await prisma.subscriptionInvoice.findMany({
-    where: {
-      tenancyId,
-      ...(paginationWhere ?? {}),
-      ...(options.customer != null ? {
-        subscription: {
-          customerType: typedToUppercase(options.customer.customerType),
-          customerId: options.customer.customerId,
-        },
-      } : {}),
-    },
+  return {
+    where: { ...where, ...paginationWhere },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    // One more than requested, so that toInvoicePage can tell whether there is a next page
+    take: limit + 1,
+  } satisfies Prisma.SubscriptionInvoiceFindManyArgs;
+}
+
+function toInvoicePage<T extends { id: string }>(rows: T[], limit: number): { invoices: T[], nextCursor: string | null } {
+  const invoices = rows.slice(0, limit);
+  return {
+    invoices,
+    nextCursor: rows.length > limit ? invoices[invoices.length - 1].id : null,
+  };
+}
+
+export async function listCustomerInvoices(options: InvoicePageOptions & { customer: InvoiceCustomerFilter }) {
+  const rows = await options.prisma.subscriptionInvoice.findMany(await getInvoicePageQuery(options));
+  return toInvoicePage(rows, options.limit);
+}
+
+/**
+ * Like `listCustomerInvoices`, but can list the whole project and also loads the
+ * subscription, including its (potentially large) product snapshot.
+ */
+export async function listInvoicesForAdmin(options: InvoicePageOptions) {
+  const rows = await options.prisma.subscriptionInvoice.findMany({
+    ...await getInvoicePageQuery(options),
     include: {
       subscription: {
         select: {
@@ -76,12 +102,8 @@ export async function listSubscriptionInvoices(options: {
         },
       },
     },
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    take: limit,
   });
-
-  const nextCursor = invoices.length === limit ? invoices[invoices.length - 1].id : null;
-  return { invoices, nextCursor };
+  return toInvoicePage(rows, options.limit);
 }
 
 /**
@@ -107,7 +129,7 @@ function getProductDisplayName(product: Prisma.JsonValue): string | null {
   return typeof displayName === "string" ? displayName : null;
 }
 
-type ListedInvoice = Awaited<ReturnType<typeof listSubscriptionInvoices>>["invoices"][number];
+type ListedInvoice = Awaited<ReturnType<typeof listInvoicesForAdmin>>["invoices"][number];
 
 export function subscriptionInvoiceToAdminRead(invoice: ListedInvoice): AdminInvoiceRead {
   return {

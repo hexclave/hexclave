@@ -1,4 +1,4 @@
-import { listSubscriptionInvoices, subscriptionInvoiceToAdminRead } from "@/lib/payments/invoices";
+import { listInvoicesForAdmin, subscriptionInvoiceToAdminRead } from "@/lib/payments/invoices";
 import { getPrismaClientForTenancy } from "@/prisma-client";
 import { createSmartRouteHandler } from "@/route-handlers/smart-route-handler";
 import { adminInvoicesListResponseSchema } from "@hexclave/shared/dist/interface/crud/invoices";
@@ -55,7 +55,7 @@ export const GET = createSmartRouteHandler({
       : null;
 
     const prisma = await getPrismaClientForTenancy(auth.tenancy);
-    const { invoices, nextCursor } = await listSubscriptionInvoices({
+    const { invoices, nextCursor } = await listInvoicesForAdmin({
       prisma,
       tenancyId: auth.tenancy.id,
       customer,

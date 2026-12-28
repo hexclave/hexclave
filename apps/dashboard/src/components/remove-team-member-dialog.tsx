@@ -4,6 +4,7 @@ import { ActionDialog } from "@/components/ui/action-dialog";
 import { Team } from "@hexclave/next";
 import { KnownError } from "@hexclave/shared/dist/known-errors";
 import { captureError } from "@hexclave/shared/dist/utils/errors";
+import { useRef, useState, type RefObject } from "react";
 
 export type RemovableTeamMember = Awaited<ReturnType<Team["listUsers"]>>[number];
 
@@ -28,7 +29,12 @@ export function RemoveTeamMemberDialog(props: {
   onClose: () => void,
   onRemoved: () => Promise<void>,
   onError: (message: string) => void,
+  /** Focused after a removal, when the button that opened this dialog is gone. Needs a `tabIndex`. */
+  memberListRef: RefObject<HTMLElement | null>,
 }) {
+  // Callers render this dialog on click instead of giving it a trigger, so it has to return keyboard focus on its own.
+  const [opener] = useState(() => document.activeElement);
+  const removedRef = useRef(false);
   const memberName = props.member.teamProfile.displayName ?? props.member.id;
   return <ActionDialog
     open
@@ -37,6 +43,14 @@ export function RemoveTeamMemberDialog(props: {
     description={`Remove ${memberName} from ${props.team.displayName}? They will lose this team's access to all projects it owns. This does not delete their account or the projects.`}
     danger
     cancelButton
+    onCloseAutoFocus={event => {
+      event.preventDefault();
+      if (!removedRef.current && opener instanceof HTMLElement) {
+        opener.focus();
+      } else {
+        props.memberListRef.current?.focus();
+      }
+    }}
     okButton={{
       label: "Remove member",
       onClick: async () => {
@@ -49,6 +63,7 @@ export function RemoveTeamMemberDialog(props: {
           props.onError(KnownError.isKnownError(cause) ? cause.humanReadableMessage : "The member could not be removed. Please try again.");
           return;
         }
+        removedRef.current = true;
         await props.onRemoved();
       },
     }}

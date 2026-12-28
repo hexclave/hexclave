@@ -1,4 +1,5 @@
 import { ensureTeamSso } from "@/lib/team-identity-access";
+import { getInvitationEmailsForContactChannel } from "@/lib/team-invitation-emails";
 import { VerificationCodeType } from "@/generated/prisma/client";
 import { ensureTeamExists, ensureTeamMembershipExists, ensureUserTeamPermissionExists } from "@/lib/request-checks";
 import { getPrismaClientForTenancy, globalPrismaClient, retryTransaction } from "@/prisma-client";
@@ -64,8 +65,8 @@ export const teamInvitationsCrudHandlers = createLazyProxy(() => createCrudHandl
           type: VerificationCodeType.TEAM_INVITATION,
           usedAt: null,
           expiresAt: { gt: new Date() },
-          OR: verifiedEmails.map(({ value }) => ({
-            method: { path: ['email'], equals: value },
+          OR: verifiedEmails.flatMap(({ value }) => getInvitationEmailsForContactChannel(value)).map((email) => ({
+            method: { path: ['email'], equals: email },
           })),
         },
       });
