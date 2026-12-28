@@ -1,9 +1,19 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { formatInvoiceAmount } from "./invoice-table";
 
 vi.mock("@/app/(main)/(protected)/projects/[projectId]/use-admin-app", () => ({ useAdminApp: vi.fn() }));
 
 describe("formatInvoiceAmount", () => {
+  // Amounts are shown in the viewer's locale, so pin it to keep these assertions independent of the machine's.
+  beforeAll(() => {
+    vi.spyOn(Number.prototype, "toLocaleString").mockImplementation(function (this: number, _locales, options) {
+      return new Intl.NumberFormat("en-US", options).format(this);
+    });
+  });
+  afterAll(() => {
+    vi.restoreAllMocks();
+  });
+
   it("formats positive and zero totals", () => {
     expect(formatInvoiceAmount(1200, "USD")).toBe("$12.00");
     expect(formatInvoiceAmount(0, "USD")).toBe("$0.00");
