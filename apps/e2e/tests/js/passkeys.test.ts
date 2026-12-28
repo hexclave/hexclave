@@ -61,3 +61,27 @@ it("clears mounted passkey lists when disabling passkey auth", async ({ expect }
     unsubscribe();
   }
 });
+
+it("does not keep outdated passkey lists cached after mutations", async ({ expect }) => {
+  const app = await createApp({ config: { passkeyEnabled: true, credentialEnabled: true } });
+  const { clientApp } = app;
+  await clientApp.signUpWithCredential({ email: "passkeys@example.com", password: "password", noVerificationCallback: true });
+  const user = await clientApp.getUser({ or: "throw" });
+  await useSessionInBackendHelpers(app, user);
+  expect((await Auth.Passkey.createAuthenticator().register()).status).toBe(200);
+  expect((await Auth.Passkey.createAuthenticator().register()).status).toBe(200);
+
+  // Nothing is subscribed here, so a usePasskeys() that mounts after the mutation would read whatever is still cached
+  const cache = Reflect.get(clientApp, "_currentUserPasskeysCache");
+  const mutations = [
+    async () => await (await user.listPasskeys())[0].update({ displayName: "Work laptop" }),
+    async () => await (await user.listPasskeys())[0].delete(),
+    async () => await user.update({ passkeyAuthEnabled: false }),
+  ];
+  for (const mutate of mutations) {
+    await user.listPasskeys();
+    expect(cache.getIfCached([user._internalSession]).status).toBe("ok");
+    await mutate();
+    expect(cache.getIfCached([user._internalSession]).status).toBe("pending");
+  }
+});

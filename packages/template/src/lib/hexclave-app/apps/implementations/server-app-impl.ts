@@ -485,13 +485,13 @@ export class _HexclaveServerAppImplIncomplete<HasTokenStore extends boolean, Pro
 
       async update(data: { displayName?: string | null }) {
         await app._interface.updateServerPasskey(crud.user_id, crud.id, { display_name: data.displayName });
-        await app._serverPasskeysCache.refresh([crud.user_id]);
+        await app._serverPasskeysCache.invalidate([crud.user_id]);
       },
 
       async delete() {
         await app._interface.deleteServerPasskey(crud.user_id, crud.id);
         await Promise.all([
-          app._serverPasskeysCache.refresh([crud.user_id]),
+          app._serverPasskeysCache.invalidate([crud.user_id]),
           app._serverUserCache.refresh([crud.user_id]),
         ]);
       },
@@ -1011,7 +1011,7 @@ export class _HexclaveServerAppImplIncomplete<HasTokenStore extends boolean, Pro
         const registrationResult = await app._interface.registerPasskey({ credential: attResp, code }, tempSession);
 
         await Promise.all([
-          app._serverPasskeysCache.refresh([crud.id]),
+          app._serverPasskeysCache.invalidate([crud.id]),
           app._serverUserCache.refresh([crud.id]),
         ]);
         return registrationResult;
@@ -1866,7 +1866,7 @@ export class _HexclaveServerAppImplIncomplete<HasTokenStore extends boolean, Pro
       this._serverUsersCache.refreshWhere(() => true),
       this._serverContactChannelsCache.refreshWhere(() => true),
       this._serverOAuthProvidersCache.refreshWhere(() => true),
-      this._serverPasskeysCache.refreshWhere(() => true),
+      this._serverPasskeysCache.invalidateWhere(() => true),
       this._serverUserConnectedAccountsCache.refreshWhere(() => true),
     ]);
   }

@@ -606,6 +606,8 @@ export class _HexclaveClientAppImplIncomplete<HasTokenStore extends boolean, Pro
     }
   );
 
+  // Mutations invalidate this cache instead of refreshing it, as refreshing does nothing without subscribers. Otherwise, a
+  // list that was fetched with listPasskeys() would still show deleted passkeys when usePasskeys() mounts later.
   private readonly _currentUserPasskeysCache = createCacheBySession<[], PasskeysCrud['Client']['Read'][]>(
     async (session) => {
       return await this._interface.listPasskeys(session);
@@ -2355,13 +2357,13 @@ export class _HexclaveClientAppImplIncomplete<HasTokenStore extends boolean, Pro
 
       async update(data: { displayName?: string | null }) {
         await app._interface.updatePasskey(crud.id, { display_name: data.displayName }, session);
-        await app._currentUserPasskeysCache.refresh([session]);
+        await app._currentUserPasskeysCache.invalidate([session]);
       },
 
       async delete() {
         await app._interface.deletePasskey(crud.id, session);
         await Promise.all([
-          app._currentUserPasskeysCache.refresh([session]),
+          app._currentUserPasskeysCache.invalidate([session]),
           app._refreshUser(session),
         ]);
       },
@@ -2956,7 +2958,7 @@ export class _HexclaveClientAppImplIncomplete<HasTokenStore extends boolean, Pro
         const registrationResult = await app._interface.registerPasskey({ credential: attResp, code }, session);
 
         await Promise.all([
-          app._currentUserPasskeysCache.refresh([session]),
+          app._currentUserPasskeysCache.invalidate([session]),
           app._refreshUser(session),
         ]);
         return registrationResult;
@@ -4036,7 +4038,7 @@ export class _HexclaveClientAppImplIncomplete<HasTokenStore extends boolean, Pro
     await Promise.all([
       this._refreshUser(session),
       // Disabling passkey auth deletes all of the user's passkeys
-      ...(update.passkeyAuthEnabled !== undefined ? [this._currentUserPasskeysCache.refresh([session])] : []),
+      ...(update.passkeyAuthEnabled !== undefined ? [this._currentUserPasskeysCache.invalidate([session])] : []),
     ]);
     return res;
   }
