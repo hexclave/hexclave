@@ -16,7 +16,7 @@ export function EditableText(props: { value: string, onSave?: (value: string) =>
   const [saving, setSaving] = useState(false);
 
   return (
-    <div className='flex items-center gap-2'>
+    <div className='flex flex-wrap items-center gap-2'>
       {editing ? (
         <>
           <Input

@@ -917,6 +917,9 @@ model PasskeyAuthMethod {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  // set by the user to tell their passkeys apart
+  displayName String?
+
   credentialId         String
   publicKey            String
   userHandle           String

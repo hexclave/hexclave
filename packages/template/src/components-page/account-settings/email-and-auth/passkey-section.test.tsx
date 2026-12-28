@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { KnownErrors } from "@hexclave/shared";
+import { runAsynchronously } from "@hexclave/shared/dist/utils/promises";
 import { Result } from "@hexclave/shared/dist/utils/results";
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -12,12 +13,19 @@ vi.mock("../../..", () => ({ useStackApp: () => ({ useProject: () => ({ config: 
 vi.mock("../../../lib/hooks", () => ({ useUser: mocks.useUser }));
 vi.mock("../../../lib/translations", () => ({ useTranslation: () => ({ t: (text: string) => text }) }));
 vi.mock("../section", () => ({ Section: ({ children }: React.PropsWithChildren) => children }));
+vi.mock("../editable-text", () => ({
+  EditableText: ({ value, onSave }: { value: string, onSave: (value: string) => Promise<void> }) => (
+    <input defaultValue={value} onBlur={(e) => runAsynchronously(onSave(e.target.value))} />
+  ),
+}));
 vi.mock("@hexclave/ui", () => ({ Button: "button", Typography: "div" }));
 
 const container = document.createElement("div");
 let root: ReturnType<typeof createRoot>;
 
-const createPasskey = (id: string) => ({ id, isSynced: true, createdAt: new Date(0), delete: vi.fn() });
+const createPasskey = (id: string, displayName: string | null = null) => ({
+  id, displayName, isSynced: true, createdAt: new Date(0), update: vi.fn(), delete: vi.fn(),
+});
 const getButtons = () => [...container.querySelectorAll("button")];
 const click = async (index: number) => await act(async () => getButtons()[index].click());
 
@@ -56,6 +64,23 @@ it("deletes only the confirmed passkey", async () => {
   await click(1);
   expect(passkeys[0].delete).not.toHaveBeenCalled();
   expect(passkeys[1].delete).toHaveBeenCalledOnce();
+});
+
+it("renames passkeys and resets them to the default label", async () => {
+  const passkeys = [createPasskey("unnamed"), createPasskey("named", "Work laptop")];
+  await render({ passkeys, hasPassword: true });
+  const inputs = [...container.querySelectorAll("input")];
+  expect(inputs.map((input) => input.value)).toEqual(["Synced passkey", "Work laptop"]);
+
+  const rename = async (index: number, name: string) => await act(async () => {
+    inputs[index].value = name;
+    inputs[index].dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+  });
+  await rename(0, "  Phone ");
+  await rename(0, "Synced passkey");
+  await rename(1, "  ");
+  expect(passkeys[0].update.mock.calls).toEqual([[{ displayName: "Phone" }], [{ displayName: null }]]);
+  expect(passkeys[1].update.mock.calls).toEqual([[{ displayName: null }]]);
 });
 
 it("does not allow deleting the last sign-in method", async () => {

@@ -2349,8 +2349,14 @@ export class _HexclaveClientAppImplIncomplete<HasTokenStore extends boolean, Pro
     return {
       id: crud.id,
       userId: crud.user_id,
+      displayName: crud.display_name,
       createdAt: new Date(crud.created_at_millis),
       isSynced: crud.is_synced,
+
+      async update(data: { displayName?: string | null }) {
+        await app._interface.updatePasskey(crud.id, { display_name: data.displayName }, session);
+        await app._currentUserPasskeysCache.refresh([session]);
+      },
 
       async delete() {
         await app._interface.deletePasskey(crud.id, session);

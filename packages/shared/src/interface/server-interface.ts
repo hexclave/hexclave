@@ -1194,6 +1194,20 @@ export class HexclaveServerInterface extends HexclaveClientInterface {
     return result.items;
   }
 
+  async updateServerPasskey(userId: string, passkeyId: string, data: PasskeysCrud['Server']['Update']): Promise<void> {
+    await this.sendServerRequest(
+      urlString`/passkeys/${userId}/${passkeyId}`,
+      {
+        method: "PATCH",
+        headers: {
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(data),
+      },
+      null,
+    );
+  }
+
   async deleteServerPasskey(userId: string, passkeyId: string): Promise<void> {
     await this.sendServerRequest(
       urlString`/passkeys/${userId}/${passkeyId}`,

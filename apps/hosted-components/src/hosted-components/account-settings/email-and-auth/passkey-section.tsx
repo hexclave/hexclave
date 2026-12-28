@@ -1,12 +1,13 @@
 import { Button, cn } from "~/components/ui";
 
 import { useState } from "react";
-import { useStackApp, useUser, type CurrentUser } from "@hexclave/react";
+import { useStackApp, useUser, type CurrentUser, type Passkey } from "@hexclave/react";
 import {
   getButtonRadiusClassName,
   getOutlineButtonClassName,
   useDesign,
 } from "../design-context";
+import { EditableText } from "../editable-text";
 import { Section } from "../section";
 
 export function PasskeySection(props?: {
@@ -40,6 +41,10 @@ export function PasskeySection(props?: {
   return <PasskeySectionInner user={user} />;
 }
 
+function getDefaultPasskeyName(passkey: Passkey) {
+  return passkey.isSynced ? "Synced passkey" : "Single-device passkey";
+}
+
 function PasskeySectionInner({ user }: { user: CurrentUser }) {
   const design = useDesign();
   const contactChannels = user.useContactChannels();
@@ -56,13 +61,20 @@ function PasskeySectionInner({ user }: { user: CurrentUser }) {
     setRegistrationError(result.status === "error" ? result.error.message : null);
   };
 
+  const handleRename = async (passkey: Passkey, newName: string) => {
+    const displayName = newName.trim();
+    // An empty name resets the passkey to its default label, which we also never want to store as if the user had chosen it
+    await passkey.update({ displayName: displayName === "" || displayName === getDefaultPasskeyName(passkey) ? null : displayName });
+  };
+
   return (
     <Section title="Passkeys" description="Sign in with your fingerprint, face, screen lock, or security key. You can add one passkey per device or password manager.">
-      <div className='flex flex-col md:items-end gap-2 w-full md:w-[350px]'>
+      {/* max-w instead of w, as the SDK's injected w-full utility would take precedence over a responsive width */}
+      <div className='flex flex-col md:items-end gap-2 w-full md:max-w-[400px]'>
         {passkeys.map((passkey) => (
-          <div key={passkey.id} className='flex items-center justify-between gap-4 w-full'>
-            <div>
-              <div className="text-sm">{passkey.isSynced ? "Synced passkey" : "Single-device passkey"}</div>
+          <div key={passkey.id} className='flex flex-wrap items-center justify-between gap-x-4 gap-y-2 w-full'>
+            <div className="[overflow-wrap:anywhere]">
+              <EditableText value={passkey.displayName ?? getDefaultPasskeyName(passkey)} onSave={async (newName) => await handleRename(passkey, newName)} />
               <div className="text-xs text-muted-foreground">Added {passkey.createdAt.toLocaleDateString()}</div>
             </div>
             {confirmingPasskeyId === passkey.id ? (

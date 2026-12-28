@@ -1,8 +1,9 @@
 import { Button, Typography } from "@hexclave/ui";
 import { useState } from "react";
-import { useStackApp } from "../../..";
+import { useStackApp, type Passkey } from "../../..";
 import { useUser } from "../../../lib/hooks";
 import { useTranslation } from "../../../lib/translations";
+import { EditableText } from "../editable-text";
 import { Section } from "../section";
 
 export function PasskeySection(props?: {
@@ -47,12 +48,20 @@ export function PasskeySection(props?: {
     setRegistrationError(result.status === "error" ? result.error.message : null);
   };
 
+  const getDefaultPasskeyName = (passkey: Passkey) => passkey.isSynced ? t("Synced passkey") : t("Single-device passkey");
+
+  const handleRename = async (passkey: Passkey, newName: string) => {
+    const displayName = newName.trim();
+    // An empty name resets the passkey to its default label, which we also never want to store as if the user had chosen it
+    await passkey.update({ displayName: displayName === "" || displayName === getDefaultPasskeyName(passkey) ? null : displayName });
+  };
+
   return (
     <Section title={t("Passkeys")} description={t("Sign in with your fingerprint, face, screen lock, or security key. You can add one passkey per device or password manager.")}>
       {passkeys.map((passkey) => (
-        <div key={passkey.id} className='flex items-center justify-between gap-4 w-full'>
-          <div>
-            <Typography>{passkey.isSynced ? t("Synced passkey") : t("Single-device passkey")}</Typography>
+        <div key={passkey.id} className='flex flex-wrap items-center justify-between gap-x-4 gap-y-2 w-full'>
+          <div className='[overflow-wrap:anywhere]'>
+            <EditableText value={passkey.displayName ?? getDefaultPasskeyName(passkey)} onSave={async (newName) => await handleRename(passkey, newName)} />
             <Typography variant='secondary' type='footnote'>
               {t("Added {date}", { date: passkey.createdAt.toLocaleDateString() })}
             </Typography>

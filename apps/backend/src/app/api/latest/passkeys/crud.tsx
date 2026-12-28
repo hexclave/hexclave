@@ -1,11 +1,22 @@
 import { ensureUserExists } from "@/lib/request-checks";
+import { PasskeyAuthMethod } from "@/generated/prisma/client";
 import { getPrismaClientForTenancy } from "@/prisma-client";
 import { createCrudHandlers } from "@/route-handlers/crud-handler";
 import { KnownErrors } from "@hexclave/shared";
-import { passkeysCrud } from "@hexclave/shared/dist/interface/crud/passkeys";
+import { PasskeysCrud, passkeysCrud } from "@hexclave/shared/dist/interface/crud/passkeys";
 import { passkeyIdSchema, userIdOrMeSchema, yupObject } from "@hexclave/shared/dist/schema-fields";
 import { StatusError, throwErr } from "@hexclave/shared/dist/utils/errors";
 import { createLazyProxy } from "@hexclave/shared/dist/utils/proxies";
+
+function passkeyToCrud(passkey: PasskeyAuthMethod): PasskeysCrud["Client"]["Read"] {
+  return {
+    id: passkey.authMethodId,
+    user_id: passkey.projectUserId,
+    display_name: passkey.displayName,
+    created_at_millis: passkey.createdAt.getTime(),
+    is_synced: passkey.credentialDeviceType === "multiDevice",
+  };
+}
 
 // Passkeys are created with the /auth/passkey/register endpoint, as that requires a WebAuthn challenge
 export const passkeysCrudHandlers = createLazyProxy(() => createCrudHandlers(passkeysCrud, {
@@ -40,14 +51,35 @@ export const passkeysCrudHandlers = createLazyProxy(() => createCrudHandlers(pas
     });
 
     return {
-      items: passkeys.map((passkey) => ({
-        id: passkey.authMethodId,
-        user_id: passkey.projectUserId,
-        created_at_millis: passkey.createdAt.getTime(),
-        is_synced: passkey.credentialDeviceType === "multiDevice",
-      })),
+      items: passkeys.map(passkeyToCrud),
       is_paginated: false,
     };
+  },
+  async onUpdate({ auth, params, data }) {
+    if (auth.type === 'client') {
+      const currentUserId = auth.user?.id ?? throwErr(new KnownErrors.CannotGetOwnUserWithoutUser());
+      if (currentUserId !== params.user_id) {
+        throw new StatusError(StatusError.Forbidden, 'Client can only update passkeys for their own user.');
+      }
+    }
+
+    const prisma = await getPrismaClientForTenancy(auth.tenancy);
+    await ensureUserExists(prisma, { tenancyId: auth.tenancy.id, userId: params.user_id });
+
+    const updatedPasskeys = await prisma.passkeyAuthMethod.updateManyAndReturn({
+      where: {
+        tenancyId: auth.tenancy.id,
+        authMethodId: params.passkey_id,
+        projectUserId: params.user_id,
+      },
+      data: {
+        displayName: data.display_name,
+      },
+    });
+    if (updatedPasskeys.length === 0) {
+      throw new StatusError(StatusError.NotFound, 'Passkey not found.');
+    }
+    return passkeyToCrud(updatedPasskeys[0]);
   },
   async onDelete({ auth, params }) {
     if (auth.type === 'client') {

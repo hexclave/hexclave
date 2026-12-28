@@ -10,7 +10,7 @@ export function EditableText(props: { value: string, onSave?: (value: string) =>
   const { t } = useTranslation();
 
   return (
-    <div className='flex items-center gap-2'>
+    <div className='flex flex-wrap items-center gap-2'>
       {editing ? (
         <>
           <Input
@@ -39,7 +39,14 @@ export function EditableText(props: { value: string, onSave?: (value: string) =>
       ) : (
         <>
           <Typography>{props.value}</Typography>
-          <Button onClick={() => setEditing(true)} size='icon' variant='ghost'>
+          <Button
+            onClick={() => {
+              setEditingValue(props.value);
+              setEditing(true);
+            }}
+            size='icon'
+            variant='ghost'
+          >
             <Edit className="w-4 h-4" />
           </Button>
         </>

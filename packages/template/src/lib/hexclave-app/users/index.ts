@@ -67,12 +67,17 @@ export type ServerOAuthProvider = {
 export type Passkey = {
   readonly id: string,
   readonly userId: string,
+  /**
+   * The name the user gave this passkey, or `null` if they have not named it.
+   */
+  readonly displayName: string | null,
   readonly createdAt: Date,
   /**
    * Whether the passkey can be synced across devices (eg. by a password manager), as opposed to being bound to a single
    * device (eg. a hardware security key).
    */
   readonly isSynced: boolean,
+  update(data: { displayName?: string | null }): Promise<void>,
   delete(): Promise<void>,
 };
 

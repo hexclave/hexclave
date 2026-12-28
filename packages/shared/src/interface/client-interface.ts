@@ -1145,6 +1145,20 @@ export class HexclaveClientInterface {
     return result.items;
   }
 
+  async updatePasskey(passkeyId: string, data: PasskeysCrud['Client']['Update'], session: InternalSession): Promise<void> {
+    await this.sendClientRequest(
+      urlString`/passkeys/me/${passkeyId}`,
+      {
+        method: "PATCH",
+        headers: {
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(data),
+      },
+      session,
+    );
+  }
+
   async deletePasskey(passkeyId: string, session: InternalSession): Promise<void> {
     await this.sendClientRequest(
       urlString`/passkeys/me/${passkeyId}`,
