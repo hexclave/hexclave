@@ -152,7 +152,7 @@ function ApiKeysTurnedOffAlert({ type }: { type: "User" | "Team" }) {
       variant="info"
       title={`${type} API keys are turned off`}
       description={<>
-        Existing keys are rejected while this is off, but would work again if it&apos;s turned back on. To view or revoke them, turn on {type} API Keys in the <StyledLink href={urlString`/projects/${adminApp.projectId}/api-keys-app`}>API Keys app</StyledLink>.
+        Existing keys are rejected while this is off. They can only be viewed or revoked while it&apos;s on, but turning it on makes all of them work again, except revoked and expired ones, until you turn it off. You can change this in the <StyledLink href={urlString`/projects/${adminApp.projectId}/api-keys-app`}>API Keys app</StyledLink>.
       </>}
     />
   );

@@ -25,7 +25,9 @@ export function UserSessionsSection({ user }: { user: Pick<ServerUser, "getActiv
   const load = useCallback(async () => await user.getActiveSessions(), [user]);
   const { status, rows: sessions, reload } = useReloadableRows(load);
   const [sessionToRevoke, setSessionToRevoke] = useState<UserSession | null>(null);
-  const [isRevokeAllOpen, setIsRevokeAllOpen] = useState(false);
+  // A new object each time the dialog is opened. If it was dismissed and reopened while signing out, the first run finishing
+  // must not close it, as sessions started since then weren't part of that run.
+  const [revokeAllOpening, setRevokeAllOpening] = useState<object | null>(null);
   // How many sessions couldn't be signed out, by session ID, or "all" for signing out everywhere. Kept separately because
   // a request can finish after its dialog was dismissed and another opened, and must not affect the other one's error.
   const [failedCounts, setFailedCounts] = useState<ReadonlyMap<string, number>>(new Map());
@@ -137,7 +139,7 @@ export function UserSessionsSection({ user }: { user: Pick<ServerUser, "getActiv
             variant="outline"
             size="sm"
             disabled={!sessions.some((session) => !session.isCurrentSession)}
-            onClick={() => setIsRevokeAllOpen(true)}
+            onClick={() => setRevokeAllOpening({})}
           >
             Sign out everywhere
           </Button>
@@ -167,9 +169,10 @@ export function UserSessionsSection({ user }: { user: Pick<ServerUser, "getActiv
       <ActionDialog
         title="Sign out everywhere"
         danger
-        open={isRevokeAllOpen}
+        open={revokeAllOpening !== null}
         onOpenChange={(open) => {
-          setIsRevokeAllOpen(open);
+          if (open) return;
+          setRevokeAllOpening((current) => current === revokeAllOpening ? null : current);
           setFailedCount("all", 0);
         }}
         okButton={{

@@ -150,6 +150,33 @@ it("keeps showing a session's error when an earlier, dismissed sign-out fails la
   expect(secondDialog.getByText("Couldn't sign out 1 session")).toBeTruthy();
 });
 
+it("doesn't close a reopened sign-out-everywhere dialog when the first run finishes", async () => {
+  const user = createUser([createSession("1", "Zurich")]);
+  let finishFirst = () => {};
+  user.revokeSession.mockImplementationOnce(async () => await new Promise<void>((resolve) => {
+    finishFirst = resolve;
+  }));
+  render(<UserSessionsSection user={user} />);
+  await screen.findByText("Zurich, CH");
+
+  fireEvent.click(screen.getByRole("button", { name: "Sign out everywhere" }));
+  const firstDialog = within(await screen.findByRole("dialog"));
+  fireEvent.click(firstDialog.getByRole("button", { name: "Sign out everywhere" }));
+  await waitFor(() => expect(user.revokeSession).toHaveBeenCalledWith("1"));
+  fireEvent.click(firstDialog.getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+  fireEvent.click(screen.getByRole("button", { name: "Sign out everywhere" }));
+  await screen.findByRole("dialog");
+  user.addSession(createSession("late", "Bern"));
+  const loadsBefore = user.getActiveSessions.mock.calls.length;
+  await act(async () => finishFirst());
+  await waitFor(() => expect(user.getActiveSessions.mock.calls.length).toBeGreaterThan(loadsBefore));
+  await act(async () => {});
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Sign out everywhere" }));
+  await waitFor(() => expect(user.revokeSession).toHaveBeenCalledWith("late"));
+});
+
 it("shows a load failure instead of an empty list, and can retry", async () => {
   const user = createUser([createSession("1", "Zurich")]);
   user.getActiveSessions.mockRejectedValueOnce(new Error("secret details"));
