@@ -128,7 +128,8 @@ function ApiKeysTable(props: { load: () => Promise<ApiKeyRow[]>, urlStateKey: st
         title="Revoke API key"
         danger
         open={keyToRevoke !== null}
-        onOpenChange={(open) => { if (!open) setKeyToRevoke(null); }}
+        // Only closes the dialog this was rendered for, as a request can finish after its dialog was dismissed and another opened
+        onOpenChange={(open) => { if (!open) setKeyToRevoke((current) => current === keyToRevoke ? null : current); }}
         okButton={{
           label: "Revoke key",
           onClick: async () => {

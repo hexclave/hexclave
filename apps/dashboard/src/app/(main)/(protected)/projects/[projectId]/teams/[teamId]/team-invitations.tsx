@@ -72,7 +72,8 @@ export function TeamInvitationsSection({ team }: { team: Pick<ServerTeam, "displ
         title="Cancel invitation"
         danger
         open={invitationToCancel !== null}
-        onOpenChange={(open) => { if (!open) setInvitationToCancel(null); }}
+        // Only closes the dialog this was rendered for, as a request can finish after its dialog was dismissed and another opened
+        onOpenChange={(open) => { if (!open) setInvitationToCancel((current) => current === invitationToCancel ? null : current); }}
         okButton={{
           label: "Cancel invitation",
           onClick: async () => { await invitationToCancel?.revoke(); },

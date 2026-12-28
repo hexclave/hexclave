@@ -21,15 +21,16 @@ function getLocationLabel(session: UserSession) {
   return location === "" ? "Unknown" : location;
 }
 
-export function UserSessionsSection({ user }: { user: Pick<ServerUser, "getActiveSessions" | "revokeSession"> }) {
+export function UserSessionsSection({ user }: { user: Pick<ServerUser, "getActiveSessions" | "revokeSession" | "externalAuthProviders"> }) {
   const load = useCallback(async () => await user.getActiveSessions(), [user]);
   const { status, rows: sessions, reload } = useReloadableRows(load);
   const [sessionToRevoke, setSessionToRevoke] = useState<UserSession | null>(null);
   const [isRevokeAllOpen, setIsRevokeAllOpen] = useState(false);
-  const [failedCount, setFailedCount] = useState(0);
+  // Which dialog the failure belongs to matters, as a request can finish after its dialog was dismissed and another opened
+  const [failure, setFailure] = useState<{ target: UserSession | "all", count: number } | null>(null);
 
-  const revoke = async (sessionsToRevoke: UserSession[]) => {
-    setFailedCount(0);
+  const revoke = async (target: UserSession | "all", sessionsToRevoke: UserSession[]) => {
+    setFailure(null);
     // Failures are collected instead of thrown, so that one session that can't be revoked (for example because it just
     // ended) doesn't leave the others signed in, and the reload only starts once every request is done
     const results = await mapWithConcurrency(sessionsToRevoke, revokeConcurrency, async (session) => (
@@ -39,18 +40,23 @@ export function UserSessionsSection({ user }: { user: Pick<ServerUser, "getActiv
     const errors = results.flatMap((result) => result.status === "error" ? [result.error] : []);
     if (errors.length === 0) return;
     for (const error of errors) captureError("revoke-user-session", error);
-    setFailedCount(errors.length);
+    setFailure({ target, count: errors.length });
     return "prevent-close" as const;
   };
 
-  const revokeError = failedCount > 0 && (
+  const renderRevokeError = (target: UserSession | "all") => failure != null && failure.target === target && (
     <DesignAlert
       className="mt-3"
       variant="error"
-      title={`Couldn't sign out ${failedCount} ${failedCount === 1 ? "session" : "sessions"}`}
+      title={`Couldn't sign out ${failure.count} ${failure.count === 1 ? "session" : "sessions"}`}
       description="The list has been refreshed. Any session that is still shown there is still signed in, so please try again."
     />
   );
+
+  // The backend starts the session again when it receives a valid token from the external provider, so revoking it here
+  // isn't enough to keep the user out
+  const externalAuthNote = user.externalAuthProviders.length > 0
+    && " This user has an external authentication provider, which can sign them back in automatically. To prevent that, also end their session with that provider.";
 
   const columns = useMemo<DataGridColumnDef<UserSession>[]>(() => [
     {
@@ -135,21 +141,20 @@ export function UserSessionsSection({ user }: { user: Pick<ServerUser, "getActiv
         title="Sign out session"
         danger
         open={sessionToRevoke !== null}
+        // Only closes the dialog this was rendered for, as a request can finish after its dialog was dismissed and another opened
         onOpenChange={(open) => {
-          if (open) return;
-          setSessionToRevoke(null);
-          setFailedCount(0);
+          if (!open) setSessionToRevoke((current) => current === sessionToRevoke ? null : current);
         }}
         okButton={{
           label: "Sign out",
           onClick: async () => {
-            if (sessionToRevoke != null) return await revoke([sessionToRevoke]);
+            if (sessionToRevoke != null) return await revoke(sessionToRevoke, [sessionToRevoke]);
           },
         }}
         cancelButton
       >
-        This ends the session. An access token it already holds may keep working for a few minutes until it expires. The user can sign in again.
-        {revokeError}
+        This ends the session. An access token it already holds may keep working for a few minutes until it expires. The user can sign in again.{externalAuthNote}
+        {sessionToRevoke != null && renderRevokeError(sessionToRevoke)}
       </ActionDialog>
       <ActionDialog
         title="Sign out everywhere"
@@ -157,20 +162,20 @@ export function UserSessionsSection({ user }: { user: Pick<ServerUser, "getActiv
         open={isRevokeAllOpen}
         onOpenChange={(open) => {
           setIsRevokeAllOpen(open);
-          setFailedCount(0);
+          setFailure(null);
         }}
         okButton={{
           label: "Sign out everywhere",
           onClick: async () => {
             // Fetched again so that sessions started since the table was loaded are included
             const latestSessions = await user.getActiveSessions();
-            return await revoke(latestSessions.filter((session) => !session.isCurrentSession));
+            return await revoke("all", latestSessions.filter((session) => !session.isCurrentSession));
           },
         }}
         cancelButton
       >
-        This ends all of this user&apos;s sessions, except for impersonation sessions started by an admin. Access tokens they already hold may keep working for a few minutes until they expire. The user can sign in again.
-        {revokeError}
+        This ends all of this user&apos;s sessions, except for impersonation sessions started by an admin. Access tokens they already hold may keep working for a few minutes until they expire. The user can sign in again.{externalAuthNote}
+        {renderRevokeError("all")}
       </ActionDialog>
     </>
   );

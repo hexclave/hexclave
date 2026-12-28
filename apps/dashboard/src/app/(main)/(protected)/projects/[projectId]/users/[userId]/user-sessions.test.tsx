@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 
 import { stubDataGridLayout } from "@/components/data-table/data-grid-test-layout";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { ServerUser } from "@hexclave/next";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { UserSessionsSection } from "./user-sessions";
 
@@ -32,7 +33,9 @@ function createSession(id: string, cityName: string, isCurrentSession = false) {
 
 function createUser(initialSessions: ReturnType<typeof createSession>[]) {
   let sessions = initialSessions;
+  const externalAuthProviders: ServerUser["externalAuthProviders"] = [];
   return {
+    externalAuthProviders,
     getActiveSessions: vi.fn(async () => sessions),
     revokeSession: vi.fn(async (id: string) => {
       sessions = sessions.filter((session) => session.id !== id);
@@ -91,6 +94,32 @@ it("still signs out the other sessions when one fails, and says how many are lef
   fireEvent.click(dialog.getByRole("button", { name: "Sign out everywhere" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(screen.queryByText("Zurich, CH")).toBeNull();
+});
+
+it("doesn't close another session's dialog when an earlier, dismissed one finishes", async () => {
+  const user = createUser([createSession("1", "Zurich"), createSession("2", "Geneva")]);
+  let finishFirst = () => {};
+  user.revokeSession.mockImplementationOnce(async () => await new Promise<void>((resolve) => {
+    finishFirst = resolve;
+  }));
+  render(<UserSessionsSection user={user} />);
+  await screen.findByText("Zurich, CH");
+
+  fireEvent.click(screen.getAllByRole("button", { name: "Sign out" })[0]);
+  const firstDialog = within(await screen.findByRole("dialog"));
+  fireEvent.click(firstDialog.getByRole("button", { name: "Sign out" }));
+  await waitFor(() => expect(user.revokeSession).toHaveBeenCalledWith("1"));
+  fireEvent.click(firstDialog.getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+  fireEvent.click(screen.getAllByRole("button", { name: "Sign out" })[1]);
+  await screen.findByRole("dialog");
+  const loadsBefore = user.getActiveSessions.mock.calls.length;
+  await act(async () => finishFirst());
+  await waitFor(() => expect(user.getActiveSessions.mock.calls.length).toBeGreaterThan(loadsBefore));
+  await act(async () => {});
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Sign out" }));
+  await waitFor(() => expect(user.revokeSession).toHaveBeenLastCalledWith("2"));
 });
 
 it("shows a load failure instead of an empty list, and can retry", async () => {
