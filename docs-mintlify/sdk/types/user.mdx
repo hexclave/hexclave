@@ -1784,7 +1784,7 @@ Use `useUser()` to get `CurrentUser` (client). Use `hexclaveServerApp.getUser()`
 <CurrentUserSection type="currentUser" property="listPasskeys" defaultOpen={false}>
   <MethodLayout>
     <MethodContent>
-      Lists the user's passkeys. Each passkey has an `id`, a `userId`, a `createdAt` date, an `isSynced` flag that tells whether it can be synced across devices, and a `delete()` method.
+      Lists the user's passkeys. Each passkey has an `id`, a `userId`, a `displayName` (`null` if the user has not named it), a `createdAt` date, and an `isSynced` flag that tells whether it can be synced across devices. Use `update({ displayName })` to rename a passkey, or `delete()` to remove it.
 
       <MethodReturns type="Promise<Passkey[]>" />
     </MethodContent>

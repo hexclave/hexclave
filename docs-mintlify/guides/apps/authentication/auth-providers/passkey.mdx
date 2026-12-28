@@ -54,7 +54,7 @@ This guide explains how to set up Passkey authentication with Hexclave. Passkeys
 
 ## Multiple Passkeys
 
-Users can register one passkey per device or password manager, for example one on their phone, one on their laptop, and a hardware security key as a backup. They can add and remove passkeys in their account settings, or you can build your own UI with `user.listPasskeys()`, `user.registerPasskey()`, and `passkey.delete()`.
+Users can register one passkey per device or password manager, for example one on their phone, one on their laptop, and a hardware security key as a backup. They can add, name, and remove passkeys in their account settings, or you can build your own UI with `user.listPasskeys()`, `user.registerPasskey()`, `passkey.update({ displayName })`, and `passkey.delete()`.
 
 ## Passkeys and Two-Factor Authentication
 

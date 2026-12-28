@@ -293,7 +293,7 @@ Also includes all methods from CurrentUser that are applicable:
 - listPermissions(scope?, options?)
 - getActiveSessions()
 - revokeSession(sessionId)
-- listPasskeys() - uses GET /api/v1/passkeys?user_id={userId} and DELETE /api/v1/passkeys/{userId}/{id} [server-only]
+- listPasskeys() - uses GET /api/v1/passkeys?user_id={userId}, and PATCH and DELETE /api/v1/passkeys/{userId}/{id} [server-only]
 - registerPasskey(options?) [BROWSER-LIKE]
 - listApiKeys()
 - createApiKey(options)

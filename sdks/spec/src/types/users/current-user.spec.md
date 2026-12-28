@@ -370,8 +370,14 @@ Users can have multiple passkeys. update({ passkeyAuthEnabled: false }) deletes 
 Passkey:
   id: string
   userId: string
+  displayName: string | null (from display_name) - null if the user has not named the passkey
   createdAt: Date (from created_at_millis)
   isSynced: bool - whether the passkey can be synced across devices, as opposed to being bound to a single device
+  update(data: { displayName?: string | null }): void
+    PATCH /api/v1/passkeys/me/{id} { display_name } [authenticated]
+    displayName must be 1 to 256 characters long. null removes the name, and omitting it leaves it unchanged.
+    Refresh the passkeys cache on success.
+    Does not error.
   delete(): void
     DELETE /api/v1/passkeys/me/{id} [authenticated]
     Refresh the user and passkeys caches on success.
