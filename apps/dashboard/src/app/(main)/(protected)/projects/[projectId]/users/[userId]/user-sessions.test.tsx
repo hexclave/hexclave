@@ -177,6 +177,38 @@ it("doesn't close a reopened sign-out-everywhere dialog when the first run finis
   await waitFor(() => expect(user.revokeSession).toHaveBeenCalledWith("late"));
 });
 
+it.each(["succeeds", "fails"])("keeps a reopened sign-out-everywhere dialog's own error when the first run %s later", async (outcome) => {
+  const user = createUser([createSession("1", "Zurich"), createSession("2", "Geneva")]);
+  const settleFirstRun: (() => void)[] = [];
+  for (let i = 0; i < 2; i++) {
+    user.revokeSession.mockImplementationOnce(async () => await new Promise<void>((resolve, reject) => {
+      settleFirstRun.push(outcome === "succeeds" ? resolve : () => reject(new Error("first run")));
+    }));
+  }
+  render(<UserSessionsSection user={user} />);
+  await screen.findByText("Zurich, CH");
+
+  fireEvent.click(screen.getByRole("button", { name: "Sign out everywhere" }));
+  const firstDialog = within(await screen.findByRole("dialog"));
+  fireEvent.click(firstDialog.getByRole("button", { name: "Sign out everywhere" }));
+  await waitFor(() => expect(settleFirstRun.length).toBe(2));
+  fireEvent.click(firstDialog.getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+  // Only one of the two sessions fails in the second run, so that its error differs from the first run's
+  fireEvent.click(screen.getByRole("button", { name: "Sign out everywhere" }));
+  const secondDialog = within(await screen.findByRole("dialog"));
+  user.revokeSession.mockRejectedValueOnce(new Error("second run"));
+  fireEvent.click(secondDialog.getByRole("button", { name: "Sign out everywhere" }));
+  await secondDialog.findByText("Couldn't sign out 1 session");
+
+  const loadsBefore = user.getActiveSessions.mock.calls.length;
+  await act(async () => settleFirstRun.forEach((settle) => settle()));
+  await waitFor(() => expect(user.getActiveSessions.mock.calls.length).toBeGreaterThan(loadsBefore));
+  await act(async () => {});
+  expect(secondDialog.getByText("Couldn't sign out 1 session")).toBeTruthy();
+});
+
 it("shows a load failure instead of an empty list, and can retry", async () => {
   const user = createUser([createSession("1", "Zurich")]);
   user.getActiveSessions.mockRejectedValueOnce(new Error("secret details"));

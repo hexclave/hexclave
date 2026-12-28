@@ -26,14 +26,14 @@ export function UserSessionsSection({ user }: { user: Pick<ServerUser, "getActiv
   const { status, rows: sessions, reload } = useReloadableRows(load);
   const [sessionToRevoke, setSessionToRevoke] = useState<UserSession | null>(null);
   // A new object each time the dialog is opened. If it was dismissed and reopened while signing out, the first run finishing
-  // must not close it, as sessions started since then weren't part of that run.
+  // must not close it or change its error, as sessions started since then weren't part of that run.
   const [revokeAllOpening, setRevokeAllOpening] = useState<object | null>(null);
-  // How many sessions couldn't be signed out, by session ID, or "all" for signing out everywhere. Kept separately because
+  // How many sessions couldn't be signed out, by session ID, or by `revokeAllOpening` for signing out everywhere. Kept separately because
   // a request can finish after its dialog was dismissed and another opened, and must not affect the other one's error.
-  const [failedCounts, setFailedCounts] = useState<ReadonlyMap<string, number>>(new Map());
-  const setFailedCount = (target: string, count: number) => setFailedCounts((current) => new Map(current).set(target, count));
+  const [failedCounts, setFailedCounts] = useState<ReadonlyMap<string | object, number>>(new Map());
+  const setFailedCount = (target: string | object, count: number) => setFailedCounts((current) => new Map(current).set(target, count));
 
-  const revoke = async (target: string, sessionsToRevoke: UserSession[]) => {
+  const revoke = async (target: string | object, sessionsToRevoke: UserSession[]) => {
     setFailedCount(target, 0);
     // Failures are collected instead of thrown, so that one session that can't be revoked (for example because it just
     // ended) doesn't leave the others signed in, and the reload only starts once every request is done
@@ -48,7 +48,7 @@ export function UserSessionsSection({ user }: { user: Pick<ServerUser, "getActiv
     return "prevent-close" as const;
   };
 
-  const renderRevokeError = (target: string) => {
+  const renderRevokeError = (target: string | object) => {
     const count = failedCounts.get(target);
     if (count == null || count === 0) return null;
     return (
@@ -171,22 +171,23 @@ export function UserSessionsSection({ user }: { user: Pick<ServerUser, "getActiv
         danger
         open={revokeAllOpening !== null}
         onOpenChange={(open) => {
-          if (open) return;
+          if (open || revokeAllOpening == null) return;
           setRevokeAllOpening((current) => current === revokeAllOpening ? null : current);
-          setFailedCount("all", 0);
+          setFailedCount(revokeAllOpening, 0);
         }}
         okButton={{
           label: "Sign out everywhere",
           onClick: async () => {
+            if (revokeAllOpening == null) return;
             // Fetched again so that sessions started since the table was loaded are included
             const latestSessions = await user.getActiveSessions();
-            return await revoke("all", latestSessions.filter((session) => !session.isCurrentSession));
+            return await revoke(revokeAllOpening, latestSessions.filter((session) => !session.isCurrentSession));
           },
         }}
         cancelButton
       >
         This ends all of this user&apos;s sessions, except for impersonation sessions started by an admin. Access tokens they already hold may keep working for a few minutes until they expire. The user can sign in again.{externalAuthNote}
-        {renderRevokeError("all")}
+        {revokeAllOpening != null && renderRevokeError(revokeAllOpening)}
       </ActionDialog>
     </>
   );
