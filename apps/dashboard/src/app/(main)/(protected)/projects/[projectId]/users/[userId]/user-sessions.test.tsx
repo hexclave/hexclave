@@ -147,7 +147,8 @@ it("keeps showing a session's error when an earlier, dismissed sign-out fails la
   await act(async () => failFirst());
   await waitFor(() => expect(user.getActiveSessions.mock.calls.length).toBeGreaterThan(loadsBefore));
   await act(async () => {});
-  expect(secondDialog.getByText("Couldn't sign out 1 session")).toBeTruthy();
+  // Queried again, as the earlier dialog's element would keep its text even after being closed
+  expect(within(screen.getByRole("dialog")).getByText("Couldn't sign out 1 session")).toBeTruthy();
 });
 
 it("doesn't close a reopened sign-out-everywhere dialog when the first run finishes", async () => {
@@ -206,7 +207,8 @@ it.each(["succeeds", "fails"])("keeps a reopened sign-out-everywhere dialog's ow
   await act(async () => settleFirstRun.forEach((settle) => settle()));
   await waitFor(() => expect(user.getActiveSessions.mock.calls.length).toBeGreaterThan(loadsBefore));
   await act(async () => {});
-  expect(secondDialog.getByText("Couldn't sign out 1 session")).toBeTruthy();
+  // Queried again, as the earlier dialog's element would keep its text even after being closed
+  expect(within(screen.getByRole("dialog")).getByText("Couldn't sign out 1 session")).toBeTruthy();
 });
 
 it("shows a load failure instead of an empty list, and can retry", async () => {
