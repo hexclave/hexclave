@@ -4656,7 +4656,7 @@
     "/passkeys": {
       "get": {
         "summary": "List passkeys",
-        "description": "Retrieves a list of all passkeys for a user.",
+        "description": "Retrieves a list of all passkeys, optionally filtered by user.",
         "parameters": [
           {
             "name": "user_id",
@@ -4716,6 +4716,7 @@
                         "required": [
                           "id",
                           "user_id",
+                          "display_name",
                           "created_at_millis",
                           "is_synced"
                         ]
@@ -4895,6 +4896,7 @@
                   "required": [
                     "id",
                     "user_id",
+                    "display_name",
                     "created_at_millis",
                     "is_synced"
                   ]

@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { PencilSimple } from "@phosphor-icons/react";
 import { useState } from "react";
 
-export function EditableText(props: { value: string, onSave?: (value: string) => void | Promise<void> }) {
+export function EditableText(props: { value: string, label?: string, onSave?: (value: string) => void | Promise<void> }) {
   const [editing, setEditing] = useState(false);
   const [editingValue, setEditingValue] = useState(props.value);
   const [saving, setSaving] = useState(false);
@@ -17,6 +17,7 @@ export function EditableText(props: { value: string, onSave?: (value: string) =>
           <Input
             value={editingValue}
             onChange={(e) => setEditingValue(e.target.value)}
+            aria-label={props.label}
             disabled={saving}
             className="bg-white dark:bg-zinc-900 border-black/[0.08] dark:border-white/[0.08] rounded-xl px-3 py-2 shadow-sm focus-visible:ring-black/[0.06] dark:focus-visible:ring-white/[0.06] min-w-[200px]"
           />
@@ -60,6 +61,7 @@ export function EditableText(props: { value: string, onSave?: (value: string) =>
             disabled={saving}
             size='icon'
             variant='ghost'
+            aria-label={props.label}
             className="rounded-lg text-muted-foreground hover:text-foreground hover:bg-zinc-100 dark:hover:bg-zinc-900 h-8 w-8 p-0 transition-colors duration-150"
           >
             <PencilSimple className="w-4 h-4" />

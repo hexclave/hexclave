@@ -61,19 +61,23 @@ export function PasskeySection(props?: {
       {passkeys.map((passkey) => (
         <div key={passkey.id} className='flex flex-wrap items-center justify-between gap-x-4 gap-y-2 w-full'>
           <div className='[overflow-wrap:anywhere]'>
-            <EditableText value={passkey.displayName ?? getDefaultPasskeyName(passkey)} onSave={async (newName) => await handleRename(passkey, newName)} />
+            <EditableText
+              value={passkey.displayName ?? getDefaultPasskeyName(passkey)}
+              label={t("Rename {name}", { name: passkey.displayName ?? getDefaultPasskeyName(passkey) })}
+              onSave={async (newName) => await handleRename(passkey, newName)}
+            />
             <Typography variant='secondary' type='footnote'>
               {t("Added {date}", { date: passkey.createdAt.toLocaleDateString() })}
             </Typography>
           </div>
-          {confirmingPasskeyId === passkey.id ? (
+          {!isLastAuth && (confirmingPasskeyId === passkey.id ? (
             <div className='flex gap-2'>
               <Button variant='destructive' onClick={async () => await passkey.delete()}>{t("Delete")}</Button>
               <Button variant='secondary' onClick={() => setConfirmingPasskeyId(null)}>{t("Cancel")}</Button>
             </div>
-          ) : !isLastAuth && (
+          ) : (
             <Button variant='secondary' onClick={() => setConfirmingPasskeyId(passkey.id)}>{t("Delete")}</Button>
-          )}
+          ))}
         </div>
       ))}
       {isLastAuth && (

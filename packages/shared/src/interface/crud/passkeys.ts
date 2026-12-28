@@ -20,7 +20,12 @@ export const passkeysCrud = createCrud({
   docs: {
     clientList: {
       summary: "List passkeys",
-      description: "Retrieves a list of all passkeys for a user.",
+      description: "Retrieves a list of all passkeys for the current user. `user_id` must be `me` or the ID of the current user.",
+      tags: ["Passkey"],
+    },
+    serverList: {
+      summary: "List passkeys",
+      description: "Retrieves a list of all passkeys, optionally filtered by user.",
       tags: ["Passkey"],
     },
     clientUpdate: {

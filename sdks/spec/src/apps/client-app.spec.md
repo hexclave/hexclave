@@ -792,7 +792,7 @@ Implementation:
    Response: { access_token: string, refresh_token: string }
 
 5. On MFA required: redirect to MFA page
-   The server decides whether the passkey itself already counts as MFA (config: auth.passkey.countsAsMfa).
+   The server counts the passkey itself as MFA only if auth.passkey.countsAsMfa is enabled and the authenticator verified the user with biometrics or a PIN.
 6. Store tokens, redirect to afterSignIn
 
 Errors:

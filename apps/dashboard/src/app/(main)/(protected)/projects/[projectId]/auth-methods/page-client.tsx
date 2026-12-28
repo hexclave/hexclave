@@ -1018,7 +1018,10 @@ export default function PageClient() {
     if (localPasskeyCountsAsMfa !== undefined) {
       configUpdate['auth.passkey.countsAsMfa'] = localPasskeyCountsAsMfa;
     }
-    await updateConfig({ adminApp: hexclaveAdminApp, configUpdate, pushable: true });
+    const updated = await updateConfig({ adminApp: hexclaveAdminApp, configUpdate, pushable: true });
+    if (!updated) {
+      return; // the user cancelled, so keep the unsaved changes
+    }
     setLocalPasswordEnabled(undefined);
     setLocalOtpEnabled(undefined);
     setLocalPasskeyEnabled(undefined);

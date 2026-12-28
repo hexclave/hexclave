@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useTranslation } from "../../lib/translations";
 
 
-export function EditableText(props: { value: string, onSave?: (value: string) => void | Promise<void> }) {
+export function EditableText(props: { value: string, label?: string, onSave?: (value: string) => void | Promise<void> }) {
   const [editing, setEditing] = useState(false);
   const [editingValue, setEditingValue] = useState(props.value);
   const { t } = useTranslation();
@@ -16,6 +16,7 @@ export function EditableText(props: { value: string, onSave?: (value: string) =>
           <Input
             value={editingValue}
             onChange={(e) => setEditingValue(e.target.value)}
+            aria-label={props.label}
           />
           <Button
             size='sm'
@@ -46,6 +47,7 @@ export function EditableText(props: { value: string, onSave?: (value: string) =>
             }}
             size='icon'
             variant='ghost'
+            aria-label={props.label}
           >
             <Edit className="w-4 h-4" />
           </Button>

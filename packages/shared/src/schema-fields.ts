@@ -1057,7 +1057,7 @@ export const contactChannelIsPrimarySchema = yupBoolean().meta({ openapiField: {
 
 // OAuth providers
 export const passkeyIdSchema = yupString().uuid().meta({ openapiField: { description: _idDescription('passkey'), exampleValue: 'b3d396b8-c574-4c80-97b3-50031675ceb2' } });
-export const passkeyDisplayNameSchema = yupString().nullable().min(1).max(256).meta({ openapiField: { description: _displayNameDescription('passkey') + ' `null` if the user has not named it.', exampleValue: 'Work laptop' } });
+export const passkeyDisplayNameSchema = yupString().nullable().trim().min(1).max(256).meta({ openapiField: { description: _displayNameDescription('passkey') + ' `null` if the user has not named it.', exampleValue: 'Work laptop', requiredWhenNullable: true } });
 export const passkeyCreatedAtMillisSchema = yupNumber().meta({ openapiField: { description: 'The time the passkey was registered, in milliseconds since epoch', exampleValue: 1630000000000 } });
 export const passkeyIsSyncedSchema = yupBoolean().meta({ openapiField: { description: 'Whether the passkey can be synced across devices (eg. by a password manager), as opposed to being bound to a single device (eg. a hardware security key)', exampleValue: true } });
 export const oauthProviderIdSchema = yupString().uuid().meta({ openapiField: { description: _idDescription('OAuth provider'), exampleValue: 'b3d396b8-c574-4c80-97b3-50031675ceb2' } });

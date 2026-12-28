@@ -68,10 +68,14 @@ function PasskeySectionInner({ user }: { user: CurrentUser }) {
         {passkeys.map((passkey) => (
           <div key={passkey.id} className='flex flex-wrap items-center justify-between gap-x-4 gap-y-2 w-full'>
             <div className="[overflow-wrap:anywhere]">
-              <EditableText value={passkey.displayName ?? getDefaultPasskeyName(passkey)} onSave={async (newName) => await handleRename(passkey, newName)} />
+              <EditableText
+                value={passkey.displayName ?? getDefaultPasskeyName(passkey)}
+                label={`Rename ${passkey.displayName ?? getDefaultPasskeyName(passkey)}`}
+                onSave={async (newName) => await handleRename(passkey, newName)}
+              />
               <div className="text-xs text-muted-foreground">Added {passkey.createdAt.toLocaleDateString()}</div>
             </div>
-            {confirmingPasskeyId === passkey.id ? (
+            {!isLastAuth && (confirmingPasskeyId === passkey.id ? (
               <div className='flex gap-2'>
                 <Button
                   variant='destructive'
@@ -88,7 +92,7 @@ function PasskeySectionInner({ user }: { user: CurrentUser }) {
                   Cancel
                 </Button>
               </div>
-            ) : !isLastAuth && (
+            ) : (
               <Button
                 variant='outline'
                 onClick={() => setConfirmingPasskeyId(passkey.id)}
@@ -96,7 +100,7 @@ function PasskeySectionInner({ user }: { user: CurrentUser }) {
               >
                 Delete
               </Button>
-            )}
+            ))}
           </div>
         ))}
         {isLastAuth && (

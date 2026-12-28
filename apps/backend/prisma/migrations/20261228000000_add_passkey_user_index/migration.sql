@@ -31,8 +31,19 @@ SET statement_timeout = 0;
 -- SPLIT_STATEMENT_SENTINEL
 -- SINGLE_STATEMENT_SENTINEL
 -- RUN_OUTSIDE_TRANSACTION_SENTINEL
+-- Unlike the one above, this lock timeout has to outlive a transaction. Fail quickly on a blocker, so a retry can resume safely.
+SET lock_timeout = '5s';
+
+-- SPLIT_STATEMENT_SENTINEL
+-- SINGLE_STATEMENT_SENTINEL
+-- RUN_OUTSIDE_TRANSACTION_SENTINEL
 CREATE INDEX CONCURRENTLY IF NOT EXISTS "PasskeyAuthMethod_tenancyId_projectUserId_idx"
   ON /* SCHEMA_NAME_SENTINEL */."PasskeyAuthMethod"("tenancyId", "projectUserId");
+
+-- SPLIT_STATEMENT_SENTINEL
+-- SINGLE_STATEMENT_SENTINEL
+-- RUN_OUTSIDE_TRANSACTION_SENTINEL
+RESET lock_timeout;
 
 -- SPLIT_STATEMENT_SENTINEL
 -- SINGLE_STATEMENT_SENTINEL

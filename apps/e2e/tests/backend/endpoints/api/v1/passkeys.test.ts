@@ -55,7 +55,7 @@ it("should rename a single passkey", async ({ expect }) => {
 it("should reject invalid passkey names", async ({ expect }) => {
   await signUpWithTwoPasskeys();
   const { items } = (await listPasskeys()).body;
-  for (const displayName of ["", "a".repeat(257)]) {
+  for (const displayName of ["", "   ", "a".repeat(257)]) {
     expect(await updatePasskey("me", items[0].id, { display_name: displayName })).toMatchObject({ status: 400, body: { code: "SCHEMA_ERROR" } });
   }
   expect((await updatePasskey("me", items[0].id, { display_name: "a".repeat(256) })).status).toBe(200);

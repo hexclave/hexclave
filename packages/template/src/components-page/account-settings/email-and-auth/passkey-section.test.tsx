@@ -92,6 +92,15 @@ it("does not allow deleting the last sign-in method", async () => {
   expect(getButtons().map((b) => b.textContent)).toEqual(["Delete", "Add new passkey"]);
 });
 
+it("does not allow confirming a deletion after the passkey became the last sign-in method", async () => {
+  await render({ passkeys: [createPasskey("only")], hasPassword: true });
+  await click(0);
+  expect(getButtons().map((b) => b.textContent)).toEqual(["Delete", "Cancel", "Add new passkey"]);
+
+  await render({ passkeys: [createPasskey("only")], hasPassword: false });
+  expect(getButtons().map((b) => b.textContent)).toEqual(["Add new passkey"]);
+});
+
 it("shows registration errors until registration succeeds", async () => {
   const { registerPasskey } = await render({ passkeys: [], hasPassword: true });
   registerPasskey.mockResolvedValueOnce(Result.error(new KnownErrors.PasskeyWebAuthnError("Already registered", "InvalidStateError")));
