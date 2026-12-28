@@ -1148,8 +1148,8 @@ export class _HexclaveAdminAppImplIncomplete<HasTokenStore extends boolean, Proj
     return crud;
   }
 
-  private _projectInvoicesCacheKey(options: AdminInvoicesListOptions) {
-    return [options.cursor, options.limit, options.customerType, options.customerId] as const;
+  private _projectInvoicesCacheKey(options: AdminInvoicesListOptions): [string | undefined, number | undefined, 'user' | 'team' | 'custom' | undefined, string | undefined] {
+    return [options.cursor, options.limit, options.customerType, options.customerId];
   }
 
   async listProjectInvoices(options: AdminInvoicesListOptions): Promise<AdminInvoicesList> {

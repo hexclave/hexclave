@@ -163,11 +163,12 @@ export function InvoiceTable({ customer }: { customer?: { type: CustomerType, id
   const dataSource = useMemo<DataGridDataSource<AdminInvoice>>(
     () => async function* (params) {
       const cursor = typeof params.cursor === 'string' ? params.cursor : undefined;
-      const result = await app.listProjectInvoices({
-        limit: INVOICE_TABLE_PAGE_SIZE,
-        cursor,
-        ...(customerType != null && customerId != null ? { customerType, customerId } : {}),
-      });
+      const pageOptions = { limit: INVOICE_TABLE_PAGE_SIZE, cursor };
+      const result = await app.listProjectInvoices(
+        customerType != null && customerId != null
+          ? { ...pageOptions, customerType, customerId }
+          : pageOptions,
+      );
       yield {
         rows: result.invoices,
         hasMore: result.nextCursor != null,

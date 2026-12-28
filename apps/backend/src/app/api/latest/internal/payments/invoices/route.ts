@@ -5,6 +5,9 @@ import { adminInvoicesListResponseSchema } from "@hexclave/shared/dist/interface
 import { adaptSchema, adminAuthTypeSchema, yupNumber, yupObject, yupString } from "@hexclave/shared/dist/schema-fields";
 import { StatusError } from "@hexclave/shared/dist/utils/errors";
 
+const DEFAULT_LIMIT = 50;
+const MAX_LIMIT = 200;
+
 /**
  * Lists the project's invoices for the dashboard, newest first. Without a
  * customer filter it lists every invoice in the project; with
@@ -25,7 +28,12 @@ export const GET = createSmartRouteHandler({
     }).defined(),
     query: yupObject({
       cursor: yupString().uuid().optional(),
-      limit: yupNumber().integer().min(1).max(200).optional(),
+      // Query params always arrive as strings; validating the range here makes invalid limits a 400
+      limit: yupString().test(
+        "invoice-limit",
+        `limit must be an integer between 1 and ${MAX_LIMIT}`,
+        (value) => value === undefined || (/^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= MAX_LIMIT),
+      ).optional(),
       customer_type: yupString().oneOf(["user", "team", "custom"]).optional(),
       customer_id: yupString().optional(),
     }).default(() => ({})).defined(),
@@ -52,7 +60,7 @@ export const GET = createSmartRouteHandler({
       tenancyId: auth.tenancy.id,
       customer,
       cursor: query.cursor,
-      limit: query.limit ?? 50,
+      limit: query.limit === undefined ? DEFAULT_LIMIT : Number(query.limit),
     });
 
     return {

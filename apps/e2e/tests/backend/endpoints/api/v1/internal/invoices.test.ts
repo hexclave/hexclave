@@ -1,4 +1,5 @@
 import { getEnvVariable } from "@hexclave/shared/dist/utils/env";
+import { urlString } from "@hexclave/shared/dist/utils/urls";
 import { randomUUID } from "node:crypto";
 import { vi } from "vitest";
 import { it } from "../../../../../helpers";
@@ -226,6 +227,7 @@ it("lists invoices across the project, filters by customer, and paginates", asyn
           {
             "amount_paid": 1200,
             "amount_total": 1200,
+            "created_at_millis": <stripped field 'created_at_millis'>,
             "currency": "USD",
             "customer_id": "<stripped UUID>",
             "customer_type": "user",
@@ -242,6 +244,7 @@ it("lists invoices across the project, filters by customer, and paginates", asyn
           {
             "amount_paid": null,
             "amount_total": 1200,
+            "created_at_millis": <stripped field 'created_at_millis'>,
             "currency": "USD",
             "customer_id": "<stripped UUID>",
             "customer_type": "user",
@@ -258,6 +261,7 @@ it("lists invoices across the project, filters by customer, and paginates", asyn
           {
             "amount_paid": 1200,
             "amount_total": 1200,
+            "created_at_millis": <stripped field 'created_at_millis'>,
             "currency": "USD",
             "customer_id": "<stripped UUID>",
             "customer_type": "user",
@@ -318,6 +322,7 @@ it("lists invoices across the project, filters by customer, and paginates", asyn
         "items": [
           {
             "amount_total": 1200,
+            "created_at_millis": <stripped field 'created_at_millis'>,
             "hosted_invoice_url": null,
             "status": "paid",
           },
@@ -328,3 +333,12 @@ it("lists invoices across the project, filters by customer, and paginates", asyn
     }
   `);
 }, 60_000);
+
+it("rejects invalid limits", async ({ expect }) => {
+  await Project.createAndSwitch();
+  for (const limit of ["0", "201", "1.5", "abc", "-1"]) {
+    const response = await niceBackendFetch(urlString`/api/latest/internal/payments/invoices?limit=${limit}`, { accessType: "admin" });
+    expect(response.status, `limit=${limit}`).toBe(400);
+    expect(response.body.code).toBe("SCHEMA_ERROR");
+  }
+});
