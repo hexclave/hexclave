@@ -84,7 +84,9 @@ export const registerVerificationCodeHandler = createVerificationCodeHandler({
     const prisma = await getPrismaClientForTenancy(tenancy);
 
     await retryTransaction(prisma, async (tx) => {
-      // Sign-in looks up the user by credential ID, so it must not be registered twice, not even by different users
+      // Sign-in looks up the user by credential ID, so it must not be registered twice, not even by different users.
+      // The transaction is serializable so that this also holds for concurrent registrations. We can't rely on a unique
+      // index instead, as we used to not check for duplicates, so existing rows may violate it.
       const existingPasskey = await tx.passkeyAuthMethod.findFirst({
         where: {
           tenancyId: tenancy.id,
@@ -112,7 +114,7 @@ export const registerVerificationCodeHandler = createVerificationCodeHandler({
           }
         }
       });
-    });
+    }, { level: "serializable" });
 
     return {
       statusCode: 200,

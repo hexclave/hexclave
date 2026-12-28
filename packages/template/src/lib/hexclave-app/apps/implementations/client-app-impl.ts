@@ -4033,7 +4033,11 @@ export class _HexclaveClientAppImplIncomplete<HasTokenStore extends boolean, Pro
 
   protected async _updateClientUser(update: UserUpdateOptions, session: InternalSession) {
     const res = await this._interface.updateClientUser(userUpdateOptionsToCrud(update), session);
-    await this._refreshUser(session);
+    await Promise.all([
+      this._refreshUser(session),
+      // Disabling passkey auth deletes all of the user's passkeys
+      ...(update.passkeyAuthEnabled !== undefined ? [this._currentUserPasskeysCache.refresh([session])] : []),
+    ]);
     return res;
   }
 

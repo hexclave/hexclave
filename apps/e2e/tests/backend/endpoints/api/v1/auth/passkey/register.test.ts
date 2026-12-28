@@ -93,3 +93,17 @@ it("should not let anyone register an already registered passkey", async ({ expe
   expect((await authenticator.register()).body.code).toBe("PASSKEY_REGISTRATION_FAILED");
   expect(await authenticator.signIn()).toMatchObject({ status: 200, body: { user_id: userId } });
 });
+
+
+it("should only register a passkey once if it is submitted concurrently", async ({ expect }) => {
+  await Project.createAndSwitch({ config: { passkey_enabled: true } });
+  await Auth.Password.signUpWithEmail();
+  const authenticator = Auth.Passkey.createAuthenticator();
+
+  const responses = await Promise.all([authenticator.register(), authenticator.register(), authenticator.register()]);
+  expect(responses.filter((response) => response.status === 200)).toHaveLength(1);
+  expect(responses.filter((response) => response.body.code === "PASSKEY_REGISTRATION_FAILED")).toHaveLength(2);
+
+  const listResponse = await niceBackendFetch("/api/v1/passkeys?user_id=me", { accessType: "client" });
+  expect(listResponse.body.items).toHaveLength(1);
+});
