@@ -1,3 +1,4 @@
+import { limitAuthAttempts } from "@/lib/auth-rate-limit";
 import { getAuthContactChannelWithEmailNormalization } from "@/lib/contact-channel";
 import { logSignInAttemptInBackground } from "@/lib/compliance-events";
 import { getApiUrlForRequest } from "@/lib/request-api-url";
@@ -50,6 +51,7 @@ export const POST = createSmartRouteHandler({
       }
     );
 
+    await limitAuthAttempts(tenancy.id, "password", contactChannel ? { userId: contactChannel.projectUserId } : { email });
     const passwordAuthMethod = contactChannel?.projectUser.authMethods.find((m) => m.passwordAuthMethod)?.passwordAuthMethod;
 
     // we compare the password even if the authMethod doesn't exist to prevent timing attacks

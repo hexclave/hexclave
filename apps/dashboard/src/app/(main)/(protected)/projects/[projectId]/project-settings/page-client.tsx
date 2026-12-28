@@ -201,7 +201,7 @@ export default function PageClient() {
       value: projectConfig.project.jwtSigningAlgorithm,
       options: jwtSigningAlgorithms.map((algorithm) => ({
         value: algorithm,
-        label: `${algorithm}${algorithm === defaultJwtSigningAlgorithm ? " (default)" : ""} — ${jwtSigningAlgorithmDescriptions[algorithm]}`,
+        label: `${algorithm}${algorithm === defaultJwtSigningAlgorithm ? " (new project default)" : ""} — ${jwtSigningAlgorithmDescriptions[algorithm]}`,
       })),
       onUpdate: async (value) => {
         if (!isJwtSigningAlgorithm(value)) {
@@ -547,7 +547,7 @@ export default function PageClient() {
             </div>
           </ActionDialog>
           <p className="text-sm text-muted-foreground">
-            Changes take effect immediately. Verifiers that select the algorithm from the JWKS endpoint pick up the new keys automatically, but integrations with a fixed algorithm in their configuration (such as Convex) must be updated as well. Tokens signed with an EC algorithm (ES*) stay valid until they expire. Switching away from an RSA algorithm (RS*) invalidates existing access tokens; clients get new ones on their next refresh. Some services only support certain algorithms; for example, Convex only supports ES256 and RS256. <StyledLink href="https://docs.hexclave.com/guides/apps/authentication/jwts#signing-algorithms">Learn more</StyledLink>
+            Changes take effect immediately. Verifiers that select the algorithm from the JWKS endpoint pick up the new keys automatically, but integrations with a fixed algorithm in their configuration (such as Convex) must be updated as well. Tokens signed with an EC algorithm (ES*) stay valid until they expire. Switching away from an RSA algorithm (RS*) invalidates existing access tokens; clients get new ones on their next refresh. Check your verifier’s supported algorithms first. Older Convex versions require ES256 or RS256. <StyledLink href="https://docs.hexclave.com/guides/apps/authentication/jwts#signing-algorithms">Learn more</StyledLink>
           </p>
         </div>
       </DesignCard>

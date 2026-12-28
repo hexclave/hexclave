@@ -21,6 +21,7 @@ import { getConvexProvidersConfig } from "@hexclave/js/convex-auth.config";  // 
 
 export default {
   providers: getConvexProvidersConfig({
+    algorithm: "ES384", // Match Project Settings; older Convex deployments may require ES256.
     projectId: process.env.HEXCLAVE_PROJECT_ID,  // or: process.env.NEXT_PUBLIC_HEXCLAVE_PROJECT_ID
   }),
 }

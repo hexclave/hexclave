@@ -5,6 +5,7 @@ import { ApiKeyCreationOptions, TeamApiKey, TeamApiKeyFirstView } from "../api-k
 import { AsyncStoreProperty } from "../common";
 import { Customer } from "../customers";
 import { ServerUser } from "../users";
+import type { TeamIdentityMethods } from "./identity";
 
 
 export type TeamMemberProfile = {
@@ -81,7 +82,7 @@ export type Team = {
   update(update: TeamUpdateOptions): Promise<void>,
   delete(): Promise<void>,
   createApiKey(options: ApiKeyCreationOptions<"team">): Promise<TeamApiKeyFirstView>,
-} & AsyncStoreProperty<"apiKeys", [], TeamApiKey[], true> & Customer;
+} & TeamIdentityMethods & AsyncStoreProperty<"apiKeys", [], TeamApiKey[], true> & Customer;
 
 export type TeamUpdateOptions = {
   displayName?: string,
@@ -116,6 +117,10 @@ export type ServerTeamUser = ServerUser & {
 }
 
 export type ServerTeam = {
+  /** For server-managed credentials only. Does not verify session SSO or grant permissions. */
+  checkMemberAccess(options: { userId: string, membershipVersion?: string }): Promise<
+    { allowed: true, membershipVersion: string, revoked: false } | { allowed: false, membershipVersion: null, revoked: boolean }
+  >,
   createdAt: Date,
   serverMetadata: any,
   listUsers(): Promise<ServerTeamUser[]>,

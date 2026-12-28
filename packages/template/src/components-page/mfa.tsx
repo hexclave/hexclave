@@ -30,6 +30,7 @@ function MfaForm({ onSuccess, onCancel }: {
   const [error, setError] = useState<string | null>(null);
   const [verified, setVerified] = useState<boolean>(false);
 
+  const [recovery, setRecovery] = useState<"rate-limited" | "terminal" | null>(null);
   const [attemptCode, setAttemptCode] = useState<string | null>(null);
 
   useEffect(() => {
@@ -44,7 +45,7 @@ function MfaForm({ onSuccess, onCancel }: {
 
   // Handle OTP verification when code is complete
   useEffect(() => {
-    if (otp.length === 6 && !submitting) {
+    if (otp.length === 6 && !submitting && !verified) {
       // Blur any focused inputs
       if (document.activeElement instanceof HTMLElement) {
         document.activeElement.blur();
@@ -57,6 +58,7 @@ function MfaForm({ onSuccess, onCancel }: {
       }
 
       setSubmitting(true);
+      setRecovery(null);
       setError(null);
 
       if (attemptCode) {
@@ -83,7 +85,11 @@ function MfaForm({ onSuccess, onCancel }: {
             }
           })
           .catch((e) => {
-            if (e instanceof KnownErrors.InvalidTotpCode) {
+            if (KnownErrors.AuthRateLimitExceeded.isInstance(e)) {
+              setRecovery("rate-limited");
+            } else if (KnownErrors.VerificationCodeError.isInstance(e)) {
+              setRecovery("terminal");
+            } else if (e instanceof KnownErrors.InvalidTotpCode) {
               setError(t("Invalid TOTP code"));
             } else {
               setError(t("Verification failed"));
@@ -91,9 +97,7 @@ function MfaForm({ onSuccess, onCancel }: {
           })
           .finally(() => {
             setSubmitting(false);
-            if (!verified) {
-              setOtp("");
-            }
+            setOtp("");
           });
       } else {
         setSubmitting(false);
@@ -122,6 +126,7 @@ function MfaForm({ onSuccess, onCancel }: {
 
   return (
     <div className="flex flex-col items-stretch stack-scope">
+      <Typography className="mb-4 text-center text-sm text-muted-foreground">{t("Enter the six-digit code from your authenticator app")}</Typography>
       <form ref={formRef} className="w-full flex flex-col items-center gap-4">
         <InputOTP
           maxLength={6}
@@ -130,7 +135,7 @@ function MfaForm({ onSuccess, onCancel }: {
           placeholder="······"
           value={otp}
           onChange={(value) => setOtp(value.toUpperCase())}
-          disabled={submitting || verified}
+          disabled={submitting || verified || recovery === "terminal"}
         >
           <InputOTPGroup>
             {[0, 1, 2, 3, 4, 5].map((index) => (
@@ -166,6 +171,19 @@ function MfaForm({ onSuccess, onCancel }: {
         </div>
       </form>
 
+      {recovery && (
+        <div className="flex flex-col gap-4 text-center">
+          <p role="alert">{recovery === "terminal" ? t("Verification failed") : t("Too many attempts. You may need to wait up to 10 minutes before retrying. If your session expires, sign in again.")}</p>
+          <Button onClick={() => {
+            window.sessionStorage.removeItem("hexclave_mfa_attempt_code");
+            window.sessionStorage.removeItem("stack_mfa_attempt_code");
+            return hexclaveApp.redirectToSignIn({ replace: true, noRedirectBack: true });
+          }}>
+            {t("Sign in again")}
+          </Button>
+        </div>
+      )}
+
       {/* Cancel Button */}
       {onCancel && !verified && (
         <Button
@@ -189,7 +207,6 @@ export function MFA(props: {
   const { t } = useTranslation();
 
   const headerText = t("Multi-Factor Authentication");
-  const instructionText = t("Enter the six-digit code from your authenticator app");
 
   return (
     <MaybeFullPage fullPage={!!props.fullPage}>
@@ -199,7 +216,6 @@ export function MFA(props: {
       )}>
         <div className="text-center mb-6">
           <Typography type="h2">{headerText}</Typography>
-          <Typography className="mt-2 text-sm text-muted-foreground">{instructionText}</Typography>
         </div>
         <MfaForm onSuccess={props.onSuccess} onCancel={props.onCancel} />
       </div>

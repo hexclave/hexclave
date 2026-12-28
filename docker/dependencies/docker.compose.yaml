@@ -191,7 +191,7 @@ services:
       SVIX_REDIS_DSN: redis://:PASSWORD-PLACEHOLDER--oVn8GSD6b9@svix-redis:6379
       SVIX_DB_DSN: postgres://postgres:PASSWORD-PLACEHOLDER--KsoIMcchtp@svix-db:5432/svix
       SVIX_CACHE_TYPE: memory
-      SVIX_JWT_SECRET: secret
+      SVIX_JWT_SECRET: 2799a228be8955d0c077a84cebbc101723dc81c25102296a7bb03aa915b8248e
       SVIX_LOG_LEVEL: trace
       SVIX_QUEUE_TYPE: redis
     ports:

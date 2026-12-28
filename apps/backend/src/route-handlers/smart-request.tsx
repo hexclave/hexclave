@@ -368,7 +368,7 @@ const parseAuth = withTraceSpan('smart request parseAuth', async (req: Request):
   };
 });
 
-export async function createSmartRequest(req: Request, bodyBuffer: ArrayBuffer, options?: { params: Promise<Record<string, string>> }): Promise<SmartRequest> {
+export async function createSmartRequest(req: Request, bodyBuffer: ArrayBuffer, options?: { params: Promise<Record<string, string>> }, bodyMode: "parsed" | "raw" = "parsed"): Promise<SmartRequest> {
   return await traceSpan("creating smart request", async () => {
     const urlObject = new URL(req.url);
     const clientVersionMatch = req.headers.get("x-stack-client-version")?.match(/^(\w+)\s+(@[\w\/]+)@([\d.]+)$/);
@@ -376,7 +376,7 @@ export async function createSmartRequest(req: Request, bodyBuffer: ArrayBuffer, 
     return {
       url: req.url,
       method: typedIncludes(allowedMethods, req.method) ? req.method : throwErr(new StatusError(405, "Method not allowed")),
-      body: await parseBody(req, bodyBuffer),
+      body: bodyMode === "raw" ? bodyBuffer : await parseBody(req, bodyBuffer),
       bodyBuffer,
       headers: Object.fromEntries(
         [...groupBy(req.headers.entries(), ([key, _]) => key.toLowerCase())]

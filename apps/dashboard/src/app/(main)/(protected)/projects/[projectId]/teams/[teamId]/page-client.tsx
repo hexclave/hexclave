@@ -11,7 +11,7 @@ import { ActionDialog, Avatar, AvatarFallback, AvatarImage, Button, Form, Separa
 import { ALL_APPS_FRONTEND } from "@/lib/apps-frontend";
 import { isAppEnabled } from "@/lib/apps-utils";
 import { yupResolver } from '@hookform/resolvers/yup';
-import { DatabaseIcon, PlusIcon } from "@phosphor-icons/react";
+import { DatabaseIcon, PlusIcon, ShieldCheckIcon } from "@phosphor-icons/react";
 import { ServerTeam, hexclaveAppInternalsSymbol } from '@hexclave/next';
 import { AppId } from "@hexclave/shared/dist/apps/apps-config";
 import { strictEmailSchema, yupObject } from '@hexclave/shared/dist/schema-fields';
@@ -25,6 +25,7 @@ import { AppEnabledGuard } from '../../app-enabled-guard';
 import { PageLayout } from '../../page-layout';
 import { useAdminApp } from '../../use-admin-app';
 import { TeamAnalyticsSection } from './team-analytics';
+import { TeamIdentitySection } from './team-identity';
 import { TeamPaymentsSection } from './team-payments';
 
 const teamMetadataDocsUrl = "https://docs.hexclave.com/guides/apps/teams/overview";
@@ -162,6 +163,7 @@ type TeamPageTabConfig = {
 
 const TEAM_PAGE_TABS = [
   { id: "members", label: "Members", appId: "teams" },
+  { id: "identity", label: "SSO & SCIM", appId: null, icon: ShieldCheckIcon },
   { id: "payments", label: "Payments", appId: "payments" },
   { id: "analytics", label: "Analytics", appId: "analytics" },
   { id: "metadata", label: "Metadata", appId: null, icon: DatabaseIcon },
@@ -265,6 +267,11 @@ function TeamPage({ team }: { team: ServerTeam }) {
         {activeTab === "members" && (
           <Suspense fallback={<TabContentSkeleton sections={1} />}>
             <TeamMemberTable team={team} />
+          </Suspense>
+        )}
+        {activeTab === "identity" && (
+          <Suspense fallback={<TabContentSkeleton sections={2} />}>
+            <TeamIdentitySection key={`${hexclaveAdminApp.projectId}:${team.id}`} team={team} />
           </Suspense>
         )}
         {activeTab === "payments" && (

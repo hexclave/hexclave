@@ -995,3 +995,19 @@ describe("sendSessionReplayBatch encoding", () => {
     expect(init.body).toBe(payload);
   });
 });
+
+it.each([false, true])("surfaces an auth limit without retrying another API host (compatibility envelope: %s)", async (wrapped) => {
+  const fetchMock = vi.fn(async () => {
+    if (!wrapped) return createKnownErrorResponse(new KnownErrors.AuthRateLimitExceeded());
+    const error = new KnownErrors.UnsupportedError("AUTH_RATE_LIMIT_EXCEEDED");
+    return new Response(JSON.stringify(error.toDescriptiveJson()), {
+      status: 200,
+      headers: { "x-stack-actual-status": "429", "x-stack-known-error": error.errorCode },
+    });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  const iface = createClientInterface({ apiUrls: ["https://api.example.com", "https://fallback.example.com"] });
+  await expect(iface.sendMagicLinkEmail("user@example.com", "https://app.example.com/callback"))
+    .rejects.toBeInstanceOf(KnownErrors.AuthRateLimitExceeded);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});

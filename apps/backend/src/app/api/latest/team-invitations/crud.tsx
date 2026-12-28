@@ -1,3 +1,4 @@
+import { ensureTeamSso } from "@/lib/team-identity-access";
 import { VerificationCodeType } from "@/generated/prisma/client";
 import { ensureTeamExists, ensureTeamMembershipExists, ensureUserTeamPermissionExists } from "@/lib/request-checks";
 import { getPrismaClientForTenancy, globalPrismaClient, retryTransaction } from "@/prisma-client";
@@ -11,6 +12,10 @@ import { teamsCrudHandlers } from "../teams/crud";
 import { teamInvitationCodeHandler } from "./accept/verification-code-handler";
 
 export const teamInvitationsCrudHandlers = createLazyProxy(() => createCrudHandlers(teamInvitationCrud, {
+  onPrepare: async ({ auth, query }) => {
+    const teamId = query.team_id;
+    if (teamId) await ensureTeamSso(auth, teamId);
+  },
   querySchema: yupObject({
     team_id: yupString().uuid().optional().meta({ openapiField: { onlyShowInOperations: ['List', 'Delete'], description: 'The team ID to list invitations for. Required unless user_id is provided.' } }),
     user_id: userIdOrMeSchema.optional().meta({ openapiField: { onlyShowInOperations: ['List'], description: 'List invitations sent to this user\'s verified emails. Must be "me" for client access. Cannot be combined with team_id.' } }),

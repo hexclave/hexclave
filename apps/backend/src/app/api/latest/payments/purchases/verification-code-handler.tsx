@@ -1,6 +1,6 @@
 import { createVerificationCodeHandler } from "@/route-handlers/verification-code-handler";
 import { VerificationCodeType } from "@/generated/prisma/client";
-import { productSchema, yupBoolean, yupObject, yupString } from "@hexclave/shared/dist/schema-fields";
+import { productSchema, yupBoolean, yupNumber, yupObject, yupString } from "@hexclave/shared/dist/schema-fields";
 
 export const purchaseUrlVerificationCodeHandler = createVerificationCodeHandler({
   type: VerificationCodeType.PURCHASE_URL,
@@ -15,8 +15,11 @@ export const purchaseUrlVerificationCodeHandler = createVerificationCodeHandler(
     chargesEnabled: yupBoolean().optional(),
     createdByAccessType: yupString().oneOf(["client", "server", "admin"] as const).optional(),
   }),
-  // @ts-ignore TODO: fix this
-  async handler(_, __, data) {
-    return null;
+  response: yupObject({
+    statusCode: yupNumber().oneOf([200]).defined(),
+    bodyType: yupString().oneOf(["success"]).defined(),
+  }),
+  async handler() {
+    return { statusCode: 200, bodyType: "success" };
   },
 });

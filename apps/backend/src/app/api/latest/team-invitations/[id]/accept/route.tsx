@@ -1,12 +1,13 @@
-import { teamMembershipsCrudHandlers } from "@/app/api/latest/team-memberships/crud";
+import { createTeamMembership } from "@/app/api/latest/team-memberships/crud";
 import { logUserRestrictedInBackground } from "@/lib/compliance-events";
-import { ensureDashboardAdminSeatAvailable } from "@/lib/plan-entitlements";
-import { getPrismaClientForTenancy, retryTransaction } from "@/prisma-client";
-import { globalPrismaClient } from "@/prisma-client";
+import { getItemQuantityForCustomer } from "@/lib/payments/customer-data";
+import { arePlanLimitsEnforced, UNLIMITED_ITEM_CAPACITY } from "@/lib/plan-entitlements";
+import { getPrismaClientForTenancy, globalPrismaClient } from "@/prisma-client";
 import { VerificationCodeType } from "@/generated/prisma/client";
 import { createSmartRouteHandler } from "@/route-handlers/smart-route-handler";
 import { KnownErrors } from "@hexclave/shared";
 import { adaptSchema, clientOrHigherAuthTypeSchema, userIdOrMeSchema, yupNumber, yupObject, yupString } from "@hexclave/shared/dist/schema-fields";
+import { captureError } from "@hexclave/shared/dist/utils/errors";
 
 export const POST = createSmartRouteHandler({
   metadata: {
@@ -89,47 +90,44 @@ export const POST = createSmartRouteHandler({
       throw new KnownErrors.VerificationCodeNotFound();
     }
 
-    // Must happen before the invitation is marked as used, so that a full team doesn't use it up
-    await ensureDashboardAdminSeatAvailable({ tenancy: auth.tenancy, teamId: invitationData.team_id, userId });
 
-    // Atomically mark the invitation as used before creating the membership.
-    // This uses globalPrismaClient (not a tenancy transaction), so it must happen
-    // outside retryTransaction to avoid being re-executed on retry after already committing.
-    const updated = await globalPrismaClient.verificationCode.updateMany({
-      where: {
-        projectId: auth.tenancy.project.id,
-        branchId: auth.tenancy.branchId,
-        id: params.id,
-        usedAt: null,
-      },
-      data: {
-        usedAt: new Date(),
-      },
-    });
-
-    if (updated.count === 0) {
-      throw new KnownErrors.VerificationCodeNotFound();
+    // Read the seat cap from bulldozer-js BEFORE starting the Prisma
+    // transaction. getItemQuantityForCustomer reads via HTTP from the
+    // bulldozer-js server; keeping the call inside the transaction would
+    // hold it open for the full HTTP round-trip, risking transaction
+    // timeouts and connection-pool exhaustion.
+    let maxDashboardAdmins: number | undefined;
+    if (auth.tenancy.project.id === "internal" && arePlanLimitsEnforced()) {
+      try {
+        maxDashboardAdmins = await getItemQuantityForCustomer({
+          prisma,
+          tenancyId: auth.tenancy.id,
+          customerId: invitationData.team_id,
+          itemId: "dashboard_admins",
+          customerType: "team",
+        });
+      } catch (error) {
+        captureError("team-invitations:accept:dashboard-admins-seat-check", error);
+        maxDashboardAdmins = UNLIMITED_ITEM_CAPACITY;
+      }
     }
 
-    await retryTransaction(prisma, async (tx) => {
-      const oldMembership = await tx.teamMember.findUnique({
-        where: {
-          tenancyId_projectUserId_teamId: {
-            tenancyId: auth.tenancy.id,
-            projectUserId: userId,
-            teamId: invitationData.team_id,
+    await createTeamMembership(auth.tenancy, { team_id: invitationData.team_id, user_id: userId }, {
+      maxDashboardAdmins,
+      async claimInvitation(tx) {
+        const updated = await tx.verificationCode.updateMany({
+          where: {
+            projectId: auth.tenancy.project.id,
+            branchId: auth.tenancy.branchId,
+            id: params.id,
+            type: VerificationCodeType.TEAM_INVITATION,
+            usedAt: null,
+            expiresAt: { gt: new Date() },
           },
-        },
-      });
-
-      if (!oldMembership) {
-        await teamMembershipsCrudHandlers.adminCreate({
-          tenancy: auth.tenancy,
-          team_id: invitationData.team_id,
-          user_id: userId,
-          data: {},
+          data: { usedAt: new Date() },
         });
-      }
+        if (updated.count === 0) throw new KnownErrors.VerificationCodeNotFound();
+      },
     });
 
     return {

@@ -1,6 +1,7 @@
 import { checkApiKeySet, throwCheckApiKeySetError } from "@/lib/internal-api-keys";
 import { isAcceptedNativeAppUrl, validateRedirectUrl } from "@/lib/redirect-urls";
 import { getApiUrlForRequest } from "@/lib/request-api-url";
+import { getOidcFingerprint } from "@/lib/team-identity-policy";
 import { getSoleTenancyFromProjectBranch } from "@/lib/tenancies";
 import { decodeAccessToken, oauthCookieSchema } from "@/lib/tokens";
 import { botChallengeFlowRequestSchemaFields, getRequestContextAndBotChallengeAssessment } from "@/lib/turnstile";
@@ -97,7 +98,7 @@ export const GET = createSmartRouteHandler({
       throw new KnownErrors.OAuthProviderNotFoundOrNotEnabled();
     }
 
-    const provider = { id: providerRaw[0], ...providerRaw[1] };
+    const provider = { ...providerRaw[1], id: providerRaw[0] };
 
     if (query.type === "link" && !query.token) {
       throw new StatusError(StatusError.BadRequest, "?token= query parameter is required for link type");
@@ -163,6 +164,8 @@ export const GET = createSmartRouteHandler({
           innerCodeVerifier: innerCodeVerifier,
           type: query.type,
           projectUserId: projectUserId,
+          providerId: provider.id,
+          providerFingerprint: getOidcFingerprint(tenancy, provider.id) ?? undefined,
           providerScope: query.provider_scope,
           errorRedirectUrl: query.error_redirect_uri || query.error_redirect_url,
           afterCallbackRedirectUrl: query.after_callback_redirect_url,

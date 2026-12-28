@@ -1,3 +1,4 @@
+import { inaccessibleTeamIds } from "@/lib/team-identity-access";
 import { grantTeamPermission, listPermissions, revokeTeamPermission } from "@/lib/permissions";
 import { ensureTeamMembershipExists, ensureUserTeamPermissionExists } from "@/lib/request-checks";
 import { sendTeamPermissionCreatedWebhook, sendTeamPermissionDeletedWebhook } from "@/lib/webhooks";
@@ -95,15 +96,17 @@ export const teamPermissionsCrudHandlers = createLazyProxy(() => createCrudHandl
 
     const prisma = await getPrismaClientForTenancy(auth.tenancy);
     return await retryTransaction(prisma, async (tx) => {
+      const items = await listPermissions(tx, {
+        scope: 'team',
+        tenancy: auth.tenancy,
+        teamId: query.team_id,
+        permissionId: query.permission_id,
+        userId: query.user_id,
+        recursive: query.recursive === 'true',
+      });
+      const denied = await inaccessibleTeamIds(tx, auth, items.map(item => item.team_id));
       return {
-        items: await listPermissions(tx, {
-          scope: 'team',
-          tenancy: auth.tenancy,
-          teamId: query.team_id,
-          permissionId: query.permission_id,
-          userId: query.user_id,
-          recursive: query.recursive === 'true',
-        }),
+        items: items.filter(item => !denied.has(item.team_id)),
         is_paginated: false,
       };
     });

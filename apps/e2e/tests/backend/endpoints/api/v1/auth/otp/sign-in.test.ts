@@ -416,3 +416,71 @@ it.todo("should not sign in if account's otpEnabled status has changed since sig
 it.todo("should not sign up for a new account if account was deleted after sign-in code was sent");
 
 it.todo("should verify primary e-mail");
+
+it("shares the OTP budget across resends and check-code without revealing a correct prefix", async ({ expect }) => {
+  const first = await Auth.Otp.sendSignInCode();
+  const second = await Auth.Otp.sendSignInCode();
+  const nonces = [first, second].map(result => result.sendSignInCodeResponse.body.nonce);
+  const submit = (code: string, check: boolean) => niceBackendFetch(
+    check ? "/api/v1/auth/otp/sign-in/check-code" : "/api/v1/auth/otp/sign-in",
+    { method: "POST", accessType: "client", body: { code } },
+  );
+  const guesses = await Promise.all(Array.from({ length: 14 }, (_, i) => submit(`!!!!!!${nonces[i % 2]}`, i % 2 === 0)));
+  for (const guess of guesses) {
+    expect(guess).toMatchObject({ status: 404, body: { code: "VERIFICATION_CODE_NOT_FOUND" } });
+  }
+  expect((await submit(`!!!!!!${nonces[0]}`, false)).status).toBe(404);
+  const limited = { status: 429, body: { code: "AUTH_RATE_LIMIT_EXCEEDED" } };
+  const original = await Auth.Otp.getSignInCodeFromMailbox(nonces[0]);
+  expect(await submit(`!!!!!!${nonces[0]}`, true)).toMatchObject(limited);
+  expect(await submit(original, false)).toMatchObject(limited);
+
+  // A fresh code can survive a typo and a preflight check before sign-in.
+  const fresh = await Auth.Otp.sendSignInCode();
+  const nonce = fresh.sendSignInCodeResponse.body.nonce;
+  const correct = await Auth.Otp.getSignInCodeFromMailbox(nonce);
+  expect((await submit(`!!!!!!${nonce}`, false)).status).toBe(404);
+  expect(await submit(correct, true)).toMatchObject({ status: 200, body: { is_code_valid: true } });
+  expect(await submit(correct, true)).toMatchObject(limited);
+  expect((await submit(correct, false)).status).toBe(200);
+});
+
+it("rejects a signup code when its email has since become an unverified auth contact", async ({ expect }) => {
+  const { sendSignInCodeResponse } = await Auth.Otp.sendSignInCode();
+  const code = await Auth.Otp.getSignInCodeFromMailbox(sendSignInCodeResponse.body.nonce);
+  const owner = await niceBackendFetch("/api/v1/users", {
+    accessType: "server", method: "POST",
+    body: {
+      primary_email: backendContext.value.mailbox.emailAddress,
+      primary_email_auth_enabled: true,
+      primary_email_verified: false,
+    },
+  });
+  expect(owner.status).toBe(201);
+  for (const path of ["/api/v1/auth/otp/sign-in/check-code", "/api/v1/auth/otp/sign-in"]) {
+    const result = await niceBackendFetch(path, { accessType: "client", method: "POST", body: { code } });
+    expect(result).toMatchObject({ status: 404, body: { code: "VERIFICATION_CODE_NOT_FOUND" } });
+  }
+});
+
+it("rejects an outstanding code when the email moves to a different account", async ({ expect }) => {
+  const createOwner = () => niceBackendFetch("/api/v1/users", {
+    accessType: "server", method: "POST",
+    body: {
+      primary_email: backendContext.value.mailbox.emailAddress,
+      primary_email_auth_enabled: true,
+      primary_email_verified: true,
+    },
+  });
+  const owner = await createOwner();
+  expect(owner.status).toBe(201);
+  const { sendSignInCodeResponse } = await Auth.Otp.sendSignInCode();
+  const code = await Auth.Otp.getSignInCodeFromMailbox(sendSignInCodeResponse.body.nonce);
+  const deleted = await niceBackendFetch(`/api/v1/users/${owner.body.id}`, { accessType: "server", method: "DELETE" });
+  expect(deleted.status).toBe(200);
+  expect((await createOwner()).status).toBe(201);
+  const result = await niceBackendFetch("/api/v1/auth/otp/sign-in", {
+    accessType: "client", method: "POST", body: { code },
+  });
+  expect(result).toMatchObject({ status: 404, body: { code: "VERIFICATION_CODE_NOT_FOUND" } });
+});

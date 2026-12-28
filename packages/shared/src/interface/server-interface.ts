@@ -1,7 +1,7 @@
 import * as yup from "yup";
 import { decryptValue, encryptValue, hashKey } from "../helpers/vault/client-side";
 import { KnownErrors } from "../known-errors";
-import { inlineProductSchema } from "../schema-fields";
+import { inlineProductSchema, yupBoolean, yupObject, yupString } from "../schema-fields";
 import { AccessToken, InternalSession, RefreshToken } from "../sessions";
 import { HexclaveAssertionError } from "../utils/errors";
 import { filterUndefined } from "../utils/objects";
@@ -67,6 +67,23 @@ export class HexclaveServerInterface extends HexclaveClientInterface {
       session,
       requestType,
     );
+  }
+
+  async checkTeamMemberAccess(teamId: string, options: { userId: string, membershipVersion?: string }) {
+    const response = await this.sendServerRequest(urlString`/teams/${teamId}/identity/member-access`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ user_id: options.userId, membership_version: options.membershipVersion }),
+    }, null);
+    const result = await yupObject({
+      allowed: yupBoolean().defined(),
+      revoked: yupBoolean().defined(),
+      membership_version: yupString().matches(/^[0-9a-f]{64}$/).nullable().defined(),
+    }).defined().validate(await response.json(), { strict: true });
+    if (!result.allowed || result.revoked || result.membership_version == null ||
+      (options.membershipVersion !== undefined && options.membershipVersion !== result.membership_version)) {
+      return { allowed: false, membershipVersion: null, revoked: options.membershipVersion !== undefined && !result.allowed && result.revoked } as const;
+    }
+    return { allowed: true, membershipVersion: result.membership_version, revoked: false } as const;
   }
 
   override async getCustomerBilling(

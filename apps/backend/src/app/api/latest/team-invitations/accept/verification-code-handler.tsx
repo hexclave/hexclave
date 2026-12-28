@@ -1,14 +1,16 @@
-import { teamMembershipsCrudHandlers } from "@/app/api/latest/team-memberships/crud";
+import { checkInvitationAcceptance } from "@/lib/team-identity-access";
+import { createTeamMembership } from "@/app/api/latest/team-memberships/crud";
 import { logUserRestrictedInBackground } from "@/lib/compliance-events";
 import { sendEmailFromDefaultTemplate } from "@/lib/emails";
-import { ensureDashboardAdminSeatAvailable } from "@/lib/plan-entitlements";
+import { getItemQuantityForCustomer } from "@/lib/payments/customer-data";
+import { arePlanLimitsEnforced, UNLIMITED_ITEM_CAPACITY } from "@/lib/plan-entitlements";
 import { getSoleTenancyFromProjectBranch } from "@/lib/tenancies";
 import { getPrismaClientForTenancy } from "@/prisma-client";
 import { createVerificationCodeHandler } from "@/route-handlers/verification-code-handler";
 import { VerificationCodeType } from "@/generated/prisma/client";
 import { KnownErrors } from "@hexclave/shared";
 import { emailSchema, yupNumber, yupObject, yupString } from "@hexclave/shared/dist/schema-fields";
-import { HexclaveAssertionError } from "@hexclave/shared/dist/utils/errors";
+import { captureError } from "@hexclave/shared/dist/utils/errors";
 import { teamsCrudHandlers } from "../../teams/crud";
 
 export const teamInvitationCodeHandler = createVerificationCodeHandler({
@@ -70,7 +72,16 @@ export const teamInvitationCodeHandler = createVerificationCodeHandler({
 
     return codeObj;
   },
-  async validateBeforeClaim(tenancy, {}, data, body, user) {
+  async validate(tenancy, _method, data, _body, user, handlerType) {
+    // Signed-out clients can check a link, but must authenticate before claiming it.
+    if (!user) {
+      if (handlerType === 'post') throw new KnownErrors.UserAuthenticationRequired();
+      return;
+    }
+    const prisma = await getPrismaClientForTenancy(tenancy);
+    await checkInvitationAcceptance(prisma.$primary(), tenancy.id, data.team_id, user.id);
+  },
+  async handlerWithClaim(tenancy, {}, data, user, claimInvitation) {
     if (!user) throw new KnownErrors.UserAuthenticationRequired;
     if (user.restricted_reason) {
       logUserRestrictedInBackground(tenancy, {
@@ -79,30 +90,33 @@ export const teamInvitationCodeHandler = createVerificationCodeHandler({
       });
       throw new KnownErrors.TeamInvitationRestrictedUserNotAllowed(user.restricted_reason);
     }
-    await ensureDashboardAdminSeatAvailable({ tenancy, teamId: data.team_id, userId: user.id });
-  },
-  async handler(tenancy, {}, data, body, user) {
-    if (!user) throw new HexclaveAssertionError("User should be set when accepting a team invitation, because validateBeforeClaim rejects unauthenticated requests");
     const prisma = await getPrismaClientForTenancy(tenancy);
 
-    const oldMembership = await prisma.teamMember.findUnique({
-      where: {
-        tenancyId_projectUserId_teamId: {
+    let maxDashboardAdmins: number | undefined;
+    if (tenancy.project.id === "internal" && arePlanLimitsEnforced()) {
+      const item = tenancy.config.payments.items["dashboard_admins"] as any;
+      if (!item) {
+        throw new KnownErrors.ItemNotFound("dashboard_admins");
+      }
+      // The seat cap lives in bulldozer, but accepting a team invite must not
+      // hard-depend on it: if bulldozer is unreachable, report it and skip the
+      // check this once (treat the cap as unlimited) rather than blocking the
+      // invite. The cap is re-enforced on the next accept once bulldozer is back.
+      try {
+        maxDashboardAdmins = await getItemQuantityForCustomer({
+          prisma,
           tenancyId: tenancy.id,
-          projectUserId: user.id,
-          teamId: data.team_id,
-        },
-      },
-    });
-
-    if (!oldMembership) {
-      await teamMembershipsCrudHandlers.adminCreate({
-        tenancy,
-        team_id: data.team_id,
-        user_id: user.id,
-        data: {},
-      });
+          customerId: data.team_id,
+          itemId: "dashboard_admins",
+          customerType: "team",
+        });
+      } catch (error) {
+        captureError("team-invitations:accept:dashboard-admins-seat-check", error);
+        maxDashboardAdmins = UNLIMITED_ITEM_CAPACITY;
+      }
     }
+
+    await createTeamMembership(tenancy, { team_id: data.team_id, user_id: user.id }, { claimInvitation, maxDashboardAdmins });
 
     return {
       statusCode: 200,

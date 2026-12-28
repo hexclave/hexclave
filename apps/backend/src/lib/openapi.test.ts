@@ -8,7 +8,7 @@ describe("parseWebhookOpenAPI", () => {
       webhooks: [{
         type: "user.created",
         schema: yupObject({
-          display_name: yupString().nullable().defined(),
+          display_name: yupString().nullable().defined().meta({ openapiField: { requiredWhenNullable: true } }),
           status: yupString().oneOf(["active"]).nullable().defined(),
           restricted_reason: yupObject({
             type: yupString().defined(),
@@ -22,6 +22,8 @@ describe("parseWebhookOpenAPI", () => {
       }],
     });
 
+    // A type array alone does not prevent an additional enum from rejecting every string.
+    expect(JSON.stringify(result)).not.toContain('"enum":[null]');
     expect(result).toMatchObject({
       openapi: "3.1.0",
       webhooks: {
@@ -33,6 +35,7 @@ describe("parseWebhookOpenAPI", () => {
                   schema: {
                     properties: {
                       data: {
+                        required: ["display_name", "is_restricted"],
                         properties: {
                           display_name: {
                             type: ["string", "null"],

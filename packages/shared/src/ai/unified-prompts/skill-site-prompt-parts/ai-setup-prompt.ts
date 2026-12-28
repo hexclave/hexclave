@@ -42,7 +42,7 @@ export const convexSetupPrompt = deindent`
       export default {
         providers: getConvexProvidersConfig({
           projectId: process.env.HEXCLAVE_PROJECT_ID, // or process.env.NEXT_PUBLIC_HEXCLAVE_PROJECT_ID
-          // algorithm: "RS256", // only if the project's JWT signing algorithm is RS256 (Convex supports ES256 and RS256)
+          algorithm: "ES384", // Match Project Settings. For older Convex versions, configure both sides for ES256 or RS256.
         }),
       };
       \`\`\`
@@ -359,7 +359,7 @@ function getRestBackendSetupPrompt(kind: "python" | "rest-api") {
     1. Read the access token from the \`x-stack-access-token\` header.
     2. Fetch the JWKS from:
        https://api.hexclave.com/api/v1/projects/<your-project-id>/.well-known/jwks.json
-    3. Verify the JWT signature with the algorithm of the matching JWKS key (ES256 unless the project is configured otherwise).
+    3. Verify the JWT signature with the algorithm of the matching JWKS key (new projects use ES384; existing projects keep their configured algorithm).
     4. Verify the token audience is your Hexclave project ID.
     5. Use the \`sub\` claim as the authenticated user ID.
     6. Reject the request if any verification step fails.

@@ -1,3 +1,4 @@
+import { limitAuthAttempts } from "@/lib/auth-rate-limit";
 import { recordExternalDbSyncRefreshTokenDeletionsForUser } from "@/lib/external-db-sync";
 import { getPrismaClientForTenancy, globalPrismaClient, retryTransaction } from "@/prisma-client";
 import { createSmartRouteHandler } from "@/route-handlers/smart-route-handler";
@@ -41,6 +42,7 @@ export const POST = createSmartRouteHandler({
       throw passwordError;
     }
 
+    await limitAuthAttempts(tenancy.id, "password-update", { userId: user.id });
     const prisma = await getPrismaClientForTenancy(tenancy);
     await retryTransaction(prisma, async (tx) => {
       const authMethods = await tx.passwordAuthMethod.findMany({

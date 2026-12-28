@@ -15,6 +15,7 @@ declare module 'yup' {
     openapiField?: {
       description?: string,
       exampleValue?: any,
+      requiredWhenNullable?: boolean,
       hidden?: boolean,
       onlyShowInOperations?: Capitalize<CrudlOperation>[],
     },

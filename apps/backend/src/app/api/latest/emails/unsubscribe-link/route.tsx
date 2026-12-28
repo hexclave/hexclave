@@ -2,7 +2,6 @@ import { withExternalDbSyncUpdate } from "@/lib/external-db-sync";
 import { getSoleTenancyFromProjectBranch } from "@/lib/tenancies";
 import { getPrismaClientForTenancy, globalPrismaClient } from "@/prisma-client";
 import { VerificationCodeType } from "@/generated/prisma/client";
-import { KnownErrors } from "@hexclave/shared/dist/known-errors";
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -14,19 +13,24 @@ export async function GET(request: Request) {
   const verificationCode = await globalPrismaClient.verificationCode.findFirst({
     where: {
       code: codeLower,
+      method: { equals: {} },
       type: VerificationCodeType.ONE_TIME_PASSWORD,
     },
   });
 
-  if (!verificationCode) throw new KnownErrors.VerificationCodeNotFound();
-  if (verificationCode.expiresAt < new Date()) throw new KnownErrors.VerificationCodeExpired();
+  const data = verificationCode?.data;
+  if (!verificationCode || !data || typeof data !== "object" || Array.isArray(data)
+    || typeof data.user_id !== "string" || typeof data.notification_category_id !== "string") {
+    return new Response('Invalid code', { status: 404 });
+  }
+  if (verificationCode.expiresAt < new Date()) return new Response('Expired code', { status: 410 });
   if (verificationCode.usedAt) {
     return new Response('<p>You have already unsubscribed from this notification group</p>', {
       status: 200,
       headers: { 'Content-Type': 'text/html' },
     });
   }
-  const { user_id, notification_category_id } = verificationCode.data as { user_id: string, notification_category_id: string };
+  const { user_id, notification_category_id } = data;
 
   await globalPrismaClient.verificationCode.update({
     where: {

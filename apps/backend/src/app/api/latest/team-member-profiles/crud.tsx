@@ -1,3 +1,4 @@
+import { ensureTeamSso } from "@/lib/team-identity-access";
 import { Prisma } from "@/generated/prisma/client";
 import { withExternalDbSyncUpdate } from "@/lib/external-db-sync";
 import { ensureTeamExists, ensureTeamMembershipExists, ensureUserExists, ensureUserTeamPermissionExists } from "@/lib/request-checks";
@@ -24,6 +25,10 @@ function prismaToCrud(prisma: Prisma.TeamMemberGetPayload<{ include: typeof full
 }
 
 export const teamMemberProfilesCrudHandlers = createLazyProxy(() => createCrudHandlers(teamMemberProfilesCrud, {
+  onPrepare: async ({ auth, params, query, type }) => {
+    const teamId = type === 'list' ? query.team_id : params.team_id;
+    if (teamId) await ensureTeamSso(auth, teamId);
+  },
   querySchema: yupObject({
     user_id: userIdOrMeSchema.optional().meta({ openapiField: { onlyShowInOperations: ['List'] } }),
     team_id: yupString().uuid().optional().meta({ openapiField: { onlyShowInOperations: ['List'] } }),

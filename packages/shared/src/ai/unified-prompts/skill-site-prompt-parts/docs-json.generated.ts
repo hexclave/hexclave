@@ -162,7 +162,8 @@ const docsJson = {
                 "icon": "/images/app-icons/teams.svg",
                 "pages": [
                   "guides/apps/teams/overview",
-                  "guides/apps/teams/team-selection"
+                  "guides/apps/teams/team-selection",
+                  "guides/apps/teams/sso-and-scim"
                 ]
               },
               "guides/apps/rbac/overview",

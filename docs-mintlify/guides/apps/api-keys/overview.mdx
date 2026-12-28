@@ -10,13 +10,13 @@ The API Keys app enables your users to generate and manage API keys for programm
 
 ### The authentication flow
 
-A user or client sends an API request with an API key to your application server. Your server validates the API key with Hexclave, which returns an authenticated `User` (or `Team`) object. Your server then processes the request and returns the response.
+A client sends an API key to your application server. Your server validates it with Hexclave, then checks whether the authenticated user, team, or team member can perform the requested action.
 
 ### Two kinds of API keys
 
 Hexclave supports two kinds of API keys:
 
-- **User API keys** - associated with an individual user; calls authenticated with this key act on behalf of that user.
+- **User API keys** - act on behalf of an individual user. You can [limit a personal key to one team membership](#personal-keys-for-one-team) instead of granting account-wide access.
 - **Team API keys** - associated with a team; calls authenticated with this key act on behalf of that team. Only users with the `$manage_api_keys` permission for the team can create or revoke them.
 
 <Note>
@@ -399,7 +399,7 @@ For frameworks that support React components, the `<AccountSettings>` component 
 - Revoke existing API keys
 - See when each key was created and when it expires
 
-The tab is only shown when `apiKeys.enabled.user` is on for your project.
+The tab is only shown when `apiKeys.enabled.user` is on for your project. It lists account-wide keys. The same setting enables **Personal API keys for this team** on each team's settings page. Members can create, view, and revoke their own keys there without the `$manage_api_keys` permission. If the team requires SSO, members must first sign in through its identity provider.
 
 <Tabs>
   <Tab title="Next.js">
@@ -446,6 +446,7 @@ Both `user.listApiKeys()` and `team.listApiKeys()` return arrays of `ApiKey` obj
 | `value`                | `string` (first view) / `{ lastFour: string }`    | Full key on first view only, then just the last 4 characters                                         |
 | `type`                 | `"user" \| "team"`                                | Which flavor of key this is                                                                          |
 | `userId` / `teamId`    | `string`                                          | The owning user (for `type: "user"`) or team (for `type: "team"`)                                    |
+| `memberTeamId`         | `string \| undefined`                             | Present only on a personal key scoped to one team membership                                         |
 | `update(options)`      | `(options) => Promise<void>`                      | Update `description`, `expiresAt`, or `revoked`                                                      |
 | `revoke()`             | `() => Promise<void>`                             | Convenience for `update({ revoked: true })`                                                          |
 | `isValid()`            | `() => boolean`                                   | `true` if the key is not expired and not manually revoked                                            |
@@ -460,6 +461,51 @@ Both `user.listApiKeys()` and `team.listApiKeys()` return arrays of `ApiKey` obj
 When creating a key, pass `isPublic: true` to exempt it from Hexclave's secret scanner. The secret scanner automatically revokes API keys it detects in public places (e.g. exposed in a GitHub repo). Use `isPublic` only for keys that are intentionally exposed to clients (e.g. anonymous-style access tokens).
 
 ## Working with API Keys
+
+### Personal keys for one team
+
+Use a membership key when a developer needs to automate work in one team without giving a script access to their other teams. The key belongs to that **user**, not the team. Other members can't manage it, even if they manage shared team keys.
+
+Pass the team's ID when creating and listing keys. As with other keys, show `created.value` to the owner once and don't log it.
+
+```typescript
+const scope = { memberTeamId: team.id };
+const created = await user.createApiKey({
+  ...scope,
+  description: "Release script",
+  expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+});
+
+const keys = await user.listApiKeys(scope);
+// In a React component, use user.useApiKeys(scope) instead.
+```
+
+On your server, derive the expected team from the resource being accessed. Check the key on **every request**, then apply the member's permissions in that team. The result contains only `userId` and `teamId`, not an account-wide user session.
+
+```typescript
+const member = await hexclaveServerApp.checkMemberApiKey({
+  apiKey,
+  teamId: release.teamId,
+});
+if (member === null) return new Response("Unauthorized", { status: 401 });
+
+const user = await hexclaveServerApp.getUser(member.userId);
+const team = await hexclaveServerApp.getTeam(member.teamId);
+if (!user || !team || !(await user.getPermission(team, "publish_release"))) {
+  return new Response("Forbidden", { status: 403 });
+}
+```
+
+Replace `publish_release` with your own team permission. `checkMemberApiKey` rejects account-wide keys, shared team keys, and keys for a different team. Conversely, `getUser({ apiKey })` and `getTeam({ apiKey })` never accept a membership key. Don't fall back to either method when the membership check fails.
+
+Call `await created.revoke()` or `await key.revoke()` on a listed key to revoke it. Removing the member also invalidates their keys permanently, even if they rejoin. A deactivated directory account can't use a key. `key.isValid()` only checks the local expiration and revocation metadata; it doesn't verify live membership.
+
+**REST:** Use the existing user-key endpoints with `member_team_id`:
+
+- `POST /api/v1/user-api-keys` with `{ "user_id": "me", "member_team_id": "<team-id>", "description": "Release script", "expires_at_millis": null }`.
+- `GET /api/v1/user-api-keys?user_id=me&member_team_id=<team-id>` lists only that membership's keys. Omitting the team returns only account-wide keys.
+- `POST /api/v1/user-api-keys/check` with `{ "api_key": "<secret>", "member_team_id": "<expected-team-id>" }` requires server or admin credentials. Check the returned `user_id` and `member_team_id` before authorizing the action.
+- `PATCH /api/v1/user-api-keys/<key-id>` with `{ "revoked": true }` revokes the key. Its owner and team cannot be changed.
 
 ### Creating a user API key
 
@@ -959,7 +1005,7 @@ The same pattern works for team API keys via `team.useApiKeys()` (client) or `te
 
 ### Validating an incoming API key on your server
 
-This is the core authentication flow: an incoming request includes an API key, and your server needs to know **which user or team** it represents. Pass the plaintext key directly to `hexclaveServerApp.getUser({ apiKey })` or `hexclaveServerApp.getTeam({ apiKey })` - Hexclave validates it and returns the corresponding object, or `null` if the key is invalid, expired, or revoked.
+For an account-wide user key or a shared team key, pass the plaintext key directly to `hexclaveServerApp.getUser({ apiKey })` or `hexclaveServerApp.getTeam({ apiKey })`. Hexclave returns the corresponding object, or `null` if the key is invalid, expired, or revoked. For a [membership key](#personal-keys-for-one-team), use `checkMemberApiKey({ apiKey, teamId })` instead.
 
 As with `getUser()`, `getUser({ apiKey })` returns `null` when the key's owner is anonymous or restricted (for example, their email isn't verified yet). Pass `includeRestricted: true` to include restricted users, or `or: "anonymous"` to also include anonymous users.
 
@@ -1502,4 +1548,4 @@ API keys can be revoked when they are no longer needed or if they have been comp
 3. **Don't share user keys across users.** A user API key acts as that exact user. If a service needs to act independently, prefer a team API key with a service-style role.
 4. **Use `$manage_api_keys` deliberately.** Only grant this team permission to roles you'd trust to lock or unlock the entire team's programmatic access.
 5. **Mark public keys with `isPublic: true`.** This opts them out of the secret scanner so your legitimately-public keys don't get auto-revoked.
-6. **Use `getUser({ apiKey })` / `getTeam({ apiKey })` for validation.** Never try to parse or compare the plaintext value yourself - Hexclave handles hashing, expiration, and revocation.
+6. **Validate the intended scope on the server.** Use `checkMemberApiKey({ apiKey, teamId })` for membership keys, `getUser({ apiKey })` for account-wide keys, and `getTeam({ apiKey })` for shared team keys. Never parse or compare plaintext keys yourself.

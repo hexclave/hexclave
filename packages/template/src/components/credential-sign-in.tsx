@@ -1,5 +1,6 @@
 'use client';
 
+import { KnownErrors } from "@hexclave/shared";
 import { yupResolver } from "@hookform/resolvers/yup";
 import { passwordSchema, strictEmailSchema, yupObject } from "@hexclave/shared/dist/schema-fields";
 import { runAsynchronouslyWithAlert } from "@hexclave/shared/dist/utils/promises";
@@ -38,6 +39,9 @@ export function CredentialSignIn() {
       if (result.status === 'error') {
         setError('email', { type: 'manual', message: result.error.message });
       }
+    } catch (error) {
+      if (!KnownErrors.AuthRateLimitExceeded.isInstance(error)) throw error;
+      setError('email', { type: 'manual', message: t("Too many attempts. Please try again in 10 minutes.") });
     } finally {
       setLoading(false);
     }
