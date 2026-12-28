@@ -1,3 +1,4 @@
+import { normalizeEmail } from "@/lib/emails";
 import { ensureUserTeamPermissionExists } from "@/lib/request-checks";
 import { getPrismaClientForTenancy, retryTransaction } from "@/prisma-client";
 import { createSmartRouteHandler } from "@/route-handlers/smart-route-handler";
@@ -54,7 +55,8 @@ export const POST = createSmartRouteHandler({
         team_id: body.team_id,
       },
       method: {
-        email: body.email,
+        // Contact channels are stored normalized, and invitations are matched to users by comparing the two exactly
+        email: normalizeEmail(body.email),
       },
       callbackUrl: body.callback_url,
     }, {});

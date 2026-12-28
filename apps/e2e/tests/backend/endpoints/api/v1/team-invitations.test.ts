@@ -1334,3 +1334,45 @@ it("can accept invitation by ID", async ({ expect }) => {
   });
   expect(listResponse.body.items).toHaveLength(0);
 });
+
+it("matches invitations to users regardless of the casing of the invited email", async ({ expect }) => {
+  await Project.createAndSwitch();
+  await Auth.fastSignUp();
+  const { teamId } = await Team.create();
+
+  const receiveMailbox = createMailbox();
+  const invitedEmail = receiveMailbox.emailAddress.toUpperCase();
+  expect(invitedEmail).not.toBe(receiveMailbox.emailAddress);
+  backendContext.set({ userAuth: null });
+  const sendInvitationResponse = await niceBackendFetch("/api/v1/team-invitations/send-code", {
+    method: "POST",
+    accessType: "server",
+    body: {
+      email: invitedEmail,
+      team_id: teamId,
+      callback_url: "http://localhost:12345/some-callback-url",
+    },
+  });
+  expect(sendInvitationResponse.status).toBe(200);
+  const invitationId = sendInvitationResponse.body.id;
+
+  backendContext.set({ mailbox: receiveMailbox });
+  await Auth.fastSignUpWithEmail();
+
+  const listResponse = await niceBackendFetch("/api/v1/team-invitations?user_id=me", {
+    accessType: "client",
+    method: "GET",
+  });
+  expect(listResponse.status).toBe(200);
+  expect(listResponse.body.items).toHaveLength(1);
+  expect(listResponse.body.items[0].id).toBe(invitationId);
+  expect(listResponse.body.items[0].recipient_email).toBe(receiveMailbox.emailAddress.toLowerCase());
+
+  const acceptResponse = await niceBackendFetch(`/api/v1/team-invitations/${invitationId}/accept?user_id=me`, {
+    accessType: "client",
+    method: "POST",
+  });
+  expect(acceptResponse.status).toBe(200);
+  const teamsResponse = await niceBackendFetch("/api/v1/teams?user_id=me", { accessType: "client" });
+  expect(teamsResponse.body.items.map((team: { id: string }) => team.id)).toContain(teamId);
+});
