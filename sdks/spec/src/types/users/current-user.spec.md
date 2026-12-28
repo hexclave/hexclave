@@ -380,8 +380,8 @@ Passkey:
     Does not error.
   delete(): void
     DELETE /api/v1/passkeys/me/{id} [authenticated]
-    Refresh the user and passkeys caches on success.
-    Does not error.
+    Refresh the user and passkeys caches, even if the request fails, as the passkey may have been deleted regardless.
+    Fails with a 400 if the passkey is the user's only remaining sign-in method.
 
 
 ### listPasskeys()

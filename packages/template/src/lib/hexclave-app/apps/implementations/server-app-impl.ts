@@ -489,11 +489,15 @@ export class _HexclaveServerAppImplIncomplete<HasTokenStore extends boolean, Pro
       },
 
       async delete() {
-        await app._interface.deleteServerPasskey(crud.user_id, crud.id);
-        await Promise.all([
-          app._serverPasskeysCache.invalidate([crud.user_id]),
-          app._serverUserCache.refresh([crud.user_id]),
-        ]);
+        // Also reload the list if the request fails, as the passkey may have been deleted regardless (eg. if the response was lost)
+        try {
+          await app._interface.deleteServerPasskey(crud.user_id, crud.id);
+        } finally {
+          await Promise.all([
+            app._serverPasskeysCache.invalidate([crud.user_id]),
+            app._serverUserCache.refresh([crud.user_id]),
+          ]);
+        }
       },
     };
   }

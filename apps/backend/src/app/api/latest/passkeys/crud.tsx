@@ -1,6 +1,6 @@
 import { ensureUserExists } from "@/lib/request-checks";
 import { PasskeyAuthMethod } from "@/generated/prisma/client";
-import { getPrismaClientForTenancy } from "@/prisma-client";
+import { getPrismaClientForTenancy, retryTransaction } from "@/prisma-client";
 import { createCrudHandlers } from "@/route-handlers/crud-handler";
 import { KnownErrors } from "@hexclave/shared";
 import { PasskeysCrud, passkeysCrud } from "@hexclave/shared/dist/interface/crud/passkeys";
@@ -92,16 +92,32 @@ export const passkeysCrudHandlers = createLazyProxy(() => createCrudHandlers(pas
     const prisma = await getPrismaClientForTenancy(auth.tenancy);
     await ensureUserExists(prisma, { tenancyId: auth.tenancy.id, userId: params.user_id });
 
-    const { count } = await prisma.authMethod.deleteMany({
-      where: {
-        tenancyId: auth.tenancy.id,
-        id: params.passkey_id,
-        projectUserId: params.user_id,
-        passkeyAuthMethod: { isNot: null },
-      },
-    });
-    if (count === 0) {
-      throw new StatusError(StatusError.NotFound, 'Passkey not found.');
-    }
+    // Serializable, as concurrent deletions of different passkeys could otherwise each see the other passkey as remaining
+    await retryTransaction(prisma, async (tx) => {
+      const { count } = await tx.authMethod.deleteMany({
+        where: {
+          tenancyId: auth.tenancy.id,
+          id: params.passkey_id,
+          projectUserId: params.user_id,
+          passkeyAuthMethod: { isNot: null },
+        },
+      });
+      if (count === 0) {
+        throw new StatusError(StatusError.NotFound, 'Passkey not found.');
+      }
+
+      // Users shouldn't lock themselves out, but servers may remove any passkey, eg. if it was compromised
+      if (auth.type === 'client') {
+        const remainingAuthMethod = await tx.authMethod.findFirst({
+          where: {
+            tenancyId: auth.tenancy.id,
+            projectUserId: params.user_id,
+          },
+        });
+        if (remainingAuthMethod == null) {
+          throw new StatusError(StatusError.BadRequest, 'You cannot delete this passkey as it is currently your only sign-in method.');
+        }
+      }
+    }, { level: "serializable" });
   },
 }));

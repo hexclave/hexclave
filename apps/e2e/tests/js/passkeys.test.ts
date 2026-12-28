@@ -76,7 +76,13 @@ it("does not keep outdated passkey lists cached after mutations", async ({ expec
   const mutations = [
     async () => await (await user.listPasskeys())[0].update({ displayName: "Work laptop" }),
     async () => await (await user.listPasskeys())[0].delete(),
-    async () => await user.update({ passkeyAuthEnabled: false }),
+    async () => {
+      const [passkey] = await user.listPasskeys();
+      await user.update({ passkeyAuthEnabled: false });
+      await user.listPasskeys();
+      // The passkey is already gone, but failed deletions also have to reload the list
+      await expect(passkey.delete()).rejects.toThrow();
+    },
   ];
   for (const mutate of mutations) {
     await user.listPasskeys();

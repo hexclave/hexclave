@@ -56,6 +56,8 @@ This guide explains how to set up Passkey authentication with Hexclave. Passkeys
 
 Users can register one passkey per device or password manager, for example one on their phone, one on their laptop, and a hardware security key as a backup. They can add, name, and remove passkeys in their account settings, or you can build your own UI with `user.listPasskeys()`, `user.registerPasskey()`, `passkey.update({ displayName })`, and `passkey.delete()`.
 
+Users can't delete a passkey that is their only remaining sign-in method. Your server can still delete it with a secret server key.
+
 ## Passkeys and Two-Factor Authentication
 
 By default, users with [2FA](/guides/apps/authentication/auth-providers/two-factor-auth) enabled have to enter a TOTP code after signing in with a passkey. Since a passkey that is unlocked with biometrics or a PIN is already multi-factor, you can skip the code by enabling **Passkeys count as 2FA** below the **Passkey** toggle in the dashboard, or in your config file with `auth.passkey.countsAsMfa`.

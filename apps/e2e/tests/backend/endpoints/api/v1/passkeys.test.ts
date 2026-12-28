@@ -77,6 +77,36 @@ it("should delete a single passkey without affecting the others", async ({ expec
   expect(me.body.passkey_auth_enabled).toBe(false);
 });
 
+it("should not let clients delete the last sign-in method", async ({ expect }) => {
+  const { userId } = await signUpWithTwoPasskeys();
+  const { items } = (await listPasskeys()).body;
+  const removePassword = await niceBackendFetch(`/api/v1/users/${userId}`, {
+    method: "PATCH",
+    accessType: "server",
+    body: { password: null, primary_email_auth_enabled: false, otp_auth_enabled: false },
+  });
+  expect(removePassword.status).toBe(200);
+
+  // Even if both passkeys are deleted at the same time, one of them has to remain
+  const responses = await Promise.all([deletePasskey("me", items[0].id), deletePasskey("me", items[1].id)]);
+  expect(responses.filter((response) => response.status === 200)).toHaveLength(1);
+  expect(responses.filter((response) => response.status === 400)).toHaveLength(1);
+
+  const remaining = (await listPasskeys()).body.items;
+  expect(remaining).toHaveLength(1);
+  expect(await deletePasskey("me", remaining[0].id)).toMatchInlineSnapshot(`
+    NiceResponse {
+      "status": 400,
+      "body": "You cannot delete this passkey as it is currently your only sign-in method.",
+      "headers": Headers { <some fields may have been hidden> },
+    }
+  `);
+  expect((await listPasskeys()).body.items).toEqual(remaining);
+
+  expect((await deletePasskey(userId, remaining[0].id, "server")).status).toBe(200);
+  expect((await listPasskeys(userId, "server")).body.items).toEqual([]);
+});
+
 it("should delete all passkeys when passkey auth is disabled for the user", async ({ expect }) => {
   await signUpWithTwoPasskeys();
   const response = await niceBackendFetch("/api/v1/users/me", {

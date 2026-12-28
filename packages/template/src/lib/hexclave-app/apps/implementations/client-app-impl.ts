@@ -2361,11 +2361,15 @@ export class _HexclaveClientAppImplIncomplete<HasTokenStore extends boolean, Pro
       },
 
       async delete() {
-        await app._interface.deletePasskey(crud.id, session);
-        await Promise.all([
-          app._currentUserPasskeysCache.invalidate([session]),
-          app._refreshUser(session),
-        ]);
+        // Also reload the list if the request fails, as the passkey may have been deleted regardless (eg. if the response was lost)
+        try {
+          await app._interface.deletePasskey(crud.id, session);
+        } finally {
+          await Promise.all([
+            app._currentUserPasskeysCache.invalidate([session]),
+            app._refreshUser(session),
+          ]);
+        }
       },
     };
   }

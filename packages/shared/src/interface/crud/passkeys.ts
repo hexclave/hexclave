@@ -35,7 +35,7 @@ export const passkeysCrud = createCrud({
     },
     clientDelete: {
       summary: "Delete a passkey",
-      description: "Removes a passkey for a given user. The user will no longer be able to sign in with it.",
+      description: "Removes a passkey for a given user. The user will no longer be able to sign in with it. Clients cannot delete the user's only remaining sign-in method.",
       tags: ["Passkey"],
     },
   },
