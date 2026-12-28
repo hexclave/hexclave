@@ -780,6 +780,9 @@ export const usersCrudHandlers = createLazyProxy(() => createCrudHandlers(usersC
           clientMetadata: data.client_metadata === null ? Prisma.JsonNull : data.client_metadata,
           clientReadOnlyMetadata: data.client_read_only_metadata === null ? Prisma.JsonNull : data.client_read_only_metadata,
           serverMetadata: data.server_metadata === null ? Prisma.JsonNull : data.server_metadata,
+          // Sign-in only looks at requiresTotpMfa, never at totpSecret, so storing the secret without this flag would
+          // silently leave MFA off.
+          requiresTotpMfa: data.totp_secret_base64 != null,
           totpSecret: data.totp_secret_base64 == null ? data.totp_secret_base64 : Buffer.from(decodeBase64(data.totp_secret_base64)),
           isAnonymous: data.is_anonymous ?? false,
           profileImageUrl: await uploadAndGetUrl(data.profile_image_url, "user-profile-images"),
