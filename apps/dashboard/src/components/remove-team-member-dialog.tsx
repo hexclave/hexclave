@@ -35,10 +35,17 @@ export function RemoveTeamMemberDialog(props: {
   // Callers render this dialog on click instead of giving it a trigger, so it has to return keyboard focus on its own.
   const [opener] = useState(() => document.activeElement);
   const removedRef = useRef(false);
+  // Cancel stays enabled while a removal is pending, and `ActionDialog` closes itself again once the removal settles. By
+  // then the caller may have opened this dialog for another member, so only report the first close or we'd dismiss that one.
+  const closedRef = useRef(false);
   const memberName = props.member.teamProfile.displayName ?? props.member.id;
   return <ActionDialog
     open
-    onOpenChange={open => { if (!open) props.onClose(); }}
+    onOpenChange={open => {
+      if (open || closedRef.current) return;
+      closedRef.current = true;
+      props.onClose();
+    }}
     title="Remove team member?"
     description={`Remove ${memberName} from ${props.team.displayName}? They will lose this team's access to all projects it owns. This does not delete their account or the projects.`}
     danger

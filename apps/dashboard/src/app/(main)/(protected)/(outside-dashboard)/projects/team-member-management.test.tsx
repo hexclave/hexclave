@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { fireEvent, render, screen, waitFor, cleanup } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, cleanup } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ActionDialogProps } from "@/components/ui/action-dialog";
 import type { DesignListItemRowProps } from "@/components/design-components/list";
@@ -46,6 +46,7 @@ afterEach(cleanup);
 const members = [
   { id: "current", teamProfile: { displayName: "Current admin", profileImageUrl: null } },
   { id: "other", teamProfile: { displayName: "Other admin", profileImageUrl: null } },
+  { id: "third", teamProfile: { displayName: "Third member", profileImageUrl: null } },
 ];
 
 function setup(canRemoveMembers = true) {
@@ -99,6 +100,26 @@ describe("dashboard team member management", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(document.activeElement?.contains(removeButton)).toBe(true);
     expect(document.activeElement).not.toBe(removeButton);
+  });
+
+  it("keeps a newer confirmation open when a dismissed removal finishes", async () => {
+    const { removeUser, onRemoved } = setup();
+    let finishRemoval = () => {};
+    removeUser.mockImplementationOnce(() => new Promise<void>(resolve => {
+      finishRemoval = resolve;
+    }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove Other admin from team" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove member" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove Third member from team" }));
+
+    await act(async () => finishRemoval());
+    // The dismissed removal still went through, so the member list has to refresh.
+    expect(onRemoved).toHaveBeenCalledOnce();
+    expect(screen.getByRole("dialog").textContent).toContain("Third member");
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("tells admins why a directory-managed member can't be removed", async () => {
