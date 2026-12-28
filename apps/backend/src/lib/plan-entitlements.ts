@@ -1,9 +1,11 @@
 import { isActiveSubscription } from "@/lib/payments";
 import { getItemQuantityForCustomer, getSubscriptionMapForCustomer } from "@/lib/payments/customer-data";
 import { getPrismaClientForTenancy, globalPrismaClient } from "@/prisma-client";
+import { KnownErrors } from "@hexclave/shared";
 import { BASE_PLAN_IDS_BY_TIER, ITEM_IDS, type PlanId } from "@hexclave/shared/dist/plans";
 import { getEnvVariable } from "@hexclave/shared/dist/utils/env";
 import { captureError, HexclaveAssertionError } from "@hexclave/shared/dist/utils/errors";
+import { has } from "@hexclave/shared/dist/utils/objects";
 import { DEFAULT_BRANCH_ID, getSoleTenancyFromProjectBranch, type Tenancy } from "./tenancies";
 
 /**
@@ -26,6 +28,71 @@ import { DEFAULT_BRANCH_ID, getSoleTenancyFromProjectBranch, type Tenancy } from
  */
 export function arePlanLimitsEnforced(): boolean {
   return getEnvVariable("STACK_DISABLE_PLAN_LIMITS", "false") !== "true";
+}
+
+/**
+ * Throws if adding the user to the team would exceed the team's `dashboard_admins` seats. Only teams on the internal
+ * project (ie. the teams that own projects on the dashboard) have seats, so this is a no-op for all other projects.
+ *
+ * When accepting an invitation, call this before marking the invitation as used, so that the user can still accept it
+ * once the team has a free seat.
+ */
+export async function ensureDashboardAdminSeatAvailable(options: {
+  tenancy: Tenancy,
+  teamId: string,
+  userId: string,
+}): Promise<void> {
+  const { tenancy, teamId, userId } = options;
+  if (tenancy.project.id !== "internal" || !arePlanLimitsEnforced()) {
+    return;
+  }
+
+  const prisma = await getPrismaClientForTenancy(tenancy);
+  const existingMembership = await prisma.teamMember.findUnique({
+    where: {
+      tenancyId_projectUserId_teamId: {
+        tenancyId: tenancy.id,
+        projectUserId: userId,
+        teamId,
+      },
+    },
+  });
+  if (existingMembership != null) {
+    // Existing members already occupy a seat, so they don't need another one
+    return;
+  }
+
+  if (!has(tenancy.config.payments.items, ITEM_IDS.seats)) {
+    throw new KnownErrors.ItemNotFound(ITEM_IDS.seats);
+  }
+
+  // The seat cap lives in bulldozer, but accepting a team invite must not
+  // hard-depend on it: if bulldozer is unreachable, report it and skip the
+  // check this once (treat the cap as unlimited) rather than blocking the
+  // invite. The cap is re-enforced on the next accept once bulldozer is back.
+  let maxDashboardAdmins: number;
+  try {
+    maxDashboardAdmins = await getItemQuantityForCustomer({
+      prisma,
+      tenancyId: tenancy.id,
+      customerId: teamId,
+      itemId: ITEM_IDS.seats,
+      customerType: "team",
+    });
+  } catch (error) {
+    captureError("team-invitations:accept:dashboard-admins-seat-check", error);
+    maxDashboardAdmins = UNLIMITED_ITEM_CAPACITY;
+  }
+
+  const currentMemberCount = await prisma.teamMember.count({
+    where: {
+      tenancyId: tenancy.id,
+      teamId,
+    },
+  });
+  if (currentMemberCount + 1 > maxDashboardAdmins) {
+    throw new KnownErrors.ItemQuantityInsufficientAmount(ITEM_IDS.seats, teamId, -1);
+  }
 }
 
 type GlobalPrismaLike = {

@@ -129,6 +129,20 @@ export function createVerificationCodeHandler<
     body: RequestBody,
     user: UsersCrud["Admin"]["Read"] | undefined
   ): Promise<void>,
+  /**
+   * Runs right before the code is claimed, and only when the code is actually being used (unlike `validate`, which also
+   * runs for the check and details endpoints).
+   *
+   * Claiming is permanent even if `handler` throws afterwards, so any rejection that the user can recover from belongs
+   * here. Otherwise, they could never retry with the same code.
+   */
+  validateBeforeClaim?(
+    tenancy: Tenancy,
+    method: Method,
+    data: Data,
+    body: RequestBody,
+    user: UsersCrud["Admin"]["Read"] | undefined
+  ): Promise<void>,
   handler(
     tenancy: Tenancy,
     method: Method,
@@ -255,6 +269,10 @@ export function createVerificationCodeHandler<
 
       switch (handlerType) {
         case 'post': {
+          if (options.validateBeforeClaim) {
+            await options.validateBeforeClaim(auth.tenancy, validatedMethod, validatedData, requestBody as any, auth.user);
+          }
+
           // Atomic claim — conditional WHERE closes the TOCTOU against the checks above.
           // claimVerificationCode throws VerificationCodeAlreadyUsed if the code was
           // claimed between the checks above and here; log that race as a used_otp failure.
