@@ -11,7 +11,6 @@ import { getPublicEnvVar } from "@/lib/env";
 import { hexclaveAppInternalsSymbol } from "@/lib/hexclave-app-internals";
 import { ArrowSquareOutIcon, FileCode, GearIcon, UserPlusIcon } from "@phosphor-icons/react";
 import { AdminOwnedProject, Team, useStackApp, useUser } from "@hexclave/next";
-import { isPaidPlan } from "@hexclave/shared/dist/plans";
 import { projectOnboardingStatusValues, strictEmailSchema, yupObject, type ProjectOnboardingStatus } from "@hexclave/shared/dist/schema-fields";
 import { groupBy } from "@hexclave/shared/dist/utils/arrays";
 import { captureError, throwErr } from "@hexclave/shared/dist/utils/errors";
@@ -22,10 +21,12 @@ import { stringCompare } from "@hexclave/shared/dist/utils/strings";
 import { urlString } from "@hexclave/shared/dist/utils/urls";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import * as yup from "yup";
-import { getArePlanLimitsEnforced, inviteUser, listInvitations, revokeInvitation } from "./actions";
+import { inviteUser, revokeInvitation } from "./actions";
 import { formatAdminSeatUsage } from "./admin-seat-usage";
 import Footer from "./footer";
 import PreviewProjectRedirect from "./preview-project-redirect";
+import { loadTeamDialogData } from "./team-dialog-data";
+import { TeamMemberManagement } from "./team-member-management";
 
 type HexclaveAppInternals = {
   sendRequest: (path: string, requestOptions: RequestInit, requestType?: "client" | "server" | "admin") => Promise<Response>,
@@ -647,34 +648,20 @@ const inviteFormSchema = yupObject({
   email: strictEmailSchema("Please enter a valid email address").defined(),
 });
 
-type TeamAddUserDialogData = {
-  invitations: Awaited<ReturnType<typeof listInvitations>>,
-  userCount: number,
-  seatLimit: number,
-  hasPaidPlan: boolean,
-  arePlanLimitsEnforced: boolean,
-};
-
-async function loadTeamAddUserDialogData(team: Team): Promise<TeamAddUserDialogData> {
-  const [invitations, users, admins, products, arePlanLimitsEnforced] = await Promise.all([
-    listInvitations(team.id),
-    team.listUsers(),
-    team.getItem("dashboard_admins"),
-    team.listProducts(),
-    getArePlanLimitsEnforced(),
-  ]);
-
-  return {
-    invitations,
-    userCount: users.length,
-    seatLimit: admins.quantity,
-    hasPaidPlan: isPaidPlan(products),
-    arePlanLimitsEnforced,
-  };
-}
+type TeamAddUserDialogData = Awaited<ReturnType<typeof loadTeamDialogData>>;
 
 
 function TeamAddUserDialog(props: { team: Team }) {
+  const user = useUser({ or: "redirect" });
+  // Everything in the dialog builds on the member list, which can't be loaded without this permission.
+  const canReadMembers = user.usePermission(props.team, "$read_members") != null;
+  return canReadMembers ? <TeamAddUserDialogInner team={props.team} /> : null;
+}
+
+function TeamAddUserDialogInner(props: { team: Team }) {
+  const user = useUser({ or: "redirect" });
+  const removeMembersPermission = user.usePermission(props.team, "$remove_members");
+  const canManageBilling = user.usePermission(props.team, "team_admin") != null;
   const [teamSettingsId, setTeamSettingsId] = useQueryState("team_settings");
   const [dialogData, setDialogData] = useState<TeamAddUserDialogData | null>(null);
   const [loadingData, setLoadingData] = useState(false);
@@ -695,21 +682,21 @@ function TeamAddUserDialog(props: { team: Team }) {
     setLoadingData(true);
     setLoadError(null);
     try {
-      const data = await loadTeamAddUserDialogData(props.team);
+      const data = await loadTeamDialogData(props.team, canManageBilling);
       if (!isCanceled()) {
         setDialogData(data);
       }
     } catch (error) {
       captureError("team-admin-invite-dialog-load", error);
       if (!isCanceled()) {
-        setLoadError("Failed to load team admin seats. Please try again.");
+        setLoadError("Failed to load team data. Please try again.");
       }
     } finally {
       if (!isCanceled()) {
         setLoadingData(false);
       }
     }
-  }, [props.team]);
+  }, [props.team, canManageBilling]);
 
   useEffect(() => {
     if (!open) {
@@ -727,22 +714,23 @@ function TeamAddUserDialog(props: { team: Team }) {
     };
   }, [fetchDialogData, open]);
 
-  const refreshInvitations = useCallback(async () => {
+  const refreshTeamData = useCallback(async () => {
     setLoadError(null);
     try {
-      const data = await loadTeamAddUserDialogData(props.team);
+      const data = await loadTeamDialogData(props.team, canManageBilling);
       setDialogData(data);
     } catch (error) {
-      captureError("team-admin-invite-dialog-refresh-invitations", error);
-      setLoadError("Failed to refresh pending invitations. Please try again.");
+      captureError("team-admin-invite-dialog-refresh-team", error);
+      setLoadError("Failed to refresh team members and pending invitations. Please try again.");
     }
-  }, [props.team]);
+  }, [props.team, canManageBilling]);
 
-  const activeSeats = dialogData == null ? null : dialogData.userCount + dialogData.invitations.length;
-  const atCapacity = dialogData != null && dialogData.arePlanLimitsEnforced && activeSeats != null && activeSeats >= dialogData.seatLimit;
+  const management = dialogData?.management;
+  const activeSeats = dialogData == null || management == null ? null : dialogData.users.length + management.invitations.length;
+  const atCapacity = management != null && management.arePlanLimitsEnforced && activeSeats != null && activeSeats >= management.seatLimit;
 
   const handleInvite = async () => {
-    if (dialogData == null || atCapacity) {
+    if (management == null || atCapacity) {
       return;
     }
 
@@ -752,7 +740,7 @@ function TeamAddUserDialog(props: { team: Team }) {
       await inviteUser(props.team.id, values.email, window.location.origin);
       toast({ variant: "success", title: "Team invitation sent" });
       setEmail("");
-      await refreshInvitations();
+      await refreshTeamData();
     } catch (error) {
       if (error instanceof yup.ValidationError) {
         setFormError(error.errors[0] ?? error.message);
@@ -784,8 +772,8 @@ function TeamAddUserDialog(props: { team: Team }) {
       <DesignButton variant="secondary" size="sm" type="button" onClick={() => setOpen(false)}>
         Close
       </DesignButton>
-      {atCapacity ? (
-        dialogData.hasPaidPlan ? (
+      {canManageBilling && (atCapacity ? (
+        management.hasPaidPlan ? (
           <DesignButton size="sm" type="button" onClick={handleAddSeat}>
             Add seat ($29/mo)
           </DesignButton>
@@ -803,7 +791,7 @@ function TeamAddUserDialog(props: { team: Team }) {
         >
           Invite
         </DesignButton>
-      )}
+      ))}
     </div>
   );
 
@@ -813,15 +801,15 @@ function TeamAddUserDialog(props: { team: Team }) {
       onOpenChange={setOpen}
       size="lg"
       icon={UserPlusIcon}
-      title={`Invite a user to ${props.team.displayName}`}
-      description="Add a dashboard admin and keep pending invitations visible."
+      title={`Manage ${props.team.displayName}`}
+      description="Manage dashboard members and pending invitations."
       trigger={(
         <DesignButton
           variant="ghost"
           size="icon"
           className="h-8 w-8 rounded-lg text-muted-foreground hover:text-foreground"
-          aria-label={`Invite teammates to ${props.team.displayName}`}
-          title={`Invite teammates to ${props.team.displayName}`}
+          aria-label={`Manage members of ${props.team.displayName}`}
+          title={`Manage members of ${props.team.displayName}`}
         >
           <GearIcon className="h-4 w-4" />
         </DesignButton>
@@ -829,29 +817,29 @@ function TeamAddUserDialog(props: { team: Team }) {
       footer={footer}
     >
       <div className="space-y-4">
-        <div className="rounded-2xl border border-foreground/[0.08] bg-foreground/[0.02] p-4">
+        {canManageBilling && <div className="rounded-2xl border border-foreground/[0.08] bg-foreground/[0.02] p-4">
           <div className="flex items-start justify-between gap-4">
             <div className="space-y-1">
               <Typography className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 Dashboard admin seats
               </Typography>
               <Typography variant="secondary" className="text-xs">
-                {dialogData == null
+                {dialogData == null || management == null
                   ? "Checking seats and pending invitations..."
-                  : `${dialogData.userCount} active admin${dialogData.userCount === 1 ? "" : "s"} plus ${dialogData.invitations.length} pending invitation${dialogData.invitations.length === 1 ? "" : "s"}.`}
+                  : `${dialogData.users.length} active admin${dialogData.users.length === 1 ? "" : "s"} plus ${management.invitations.length} pending invitation${management.invitations.length === 1 ? "" : "s"}.`}
               </Typography>
             </div>
-            {activeSeats == null || dialogData == null ? (
+            {activeSeats == null || management == null ? (
               <Skeleton className="h-5 w-14 rounded-full" />
             ) : (
               <DesignBadge
-                label={formatAdminSeatUsage({ activeSeats, seatLimit: dialogData.seatLimit, arePlanLimitsEnforced: dialogData.arePlanLimitsEnforced })}
+                label={formatAdminSeatUsage({ activeSeats, seatLimit: management.seatLimit, arePlanLimitsEnforced: management.arePlanLimitsEnforced })}
                 color={atCapacity ? "orange" : "green"}
                 size="sm"
               />
             )}
           </div>
-        </div>
+        </div>}
 
         {loadError != null && (
           <DesignAlert
@@ -876,14 +864,31 @@ function TeamAddUserDialog(props: { team: Team }) {
           <DesignAlert
             variant="warning"
             title="No admin seats available"
-            description={dialogData.hasPaidPlan
+            description={management.hasPaidPlan
               ? "Add an extra seat for $29/month to invite another dashboard admin."
               : "Upgrade your plan to invite more dashboard admins."}
             className="p-3"
           />
         )}
 
-        <div className="space-y-2">
+        {dialogData == null && loadingData && <Skeleton className="h-20 w-full rounded-xl" />}
+
+        {dialogData != null && <TeamMemberManagement
+          team={props.team}
+          members={dialogData.users}
+          currentUserId={user.id}
+          canRemoveMembers={removeMembersPermission != null}
+          onRemoved={refreshTeamData}
+        />}
+
+        {!canManageBilling && <DesignAlert
+          variant="info"
+          title="Team members"
+          description="Your role can view team members. Invitation and billing controls require team admin access."
+          className="p-3"
+        />}
+
+        {canManageBilling && <div className="space-y-2">
           <Typography className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             New admin
           </Typography>
@@ -905,25 +910,25 @@ function TeamAddUserDialog(props: { team: Team }) {
               {formError}
             </Typography>
           )}
-        </div>
+        </div>}
 
-        <div className="space-y-2">
+        {canManageBilling && <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
             <Typography className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
               Pending invitations
             </Typography>
-            {dialogData != null && dialogData.invitations.length > 0 && (
+            {management != null && management.invitations.length > 0 && (
               <Typography variant="secondary" className="text-xs">
-                {dialogData.invitations.length} pending
+                {management.invitations.length} pending
               </Typography>
             )}
           </div>
 
-          {dialogData == null && loadingData ? (
+          {management == null && loadingData ? (
             <Skeleton className="h-10 w-full rounded-xl" />
-          ) : dialogData == null ? (
+          ) : management == null ? (
             null
-          ) : dialogData.invitations.length === 0 ? (
+          ) : management.invitations.length === 0 ? (
             <div className="rounded-xl border border-dashed border-foreground/[0.12] bg-foreground/[0.02] px-3 py-3">
               <Typography variant="secondary" className="text-sm">
                 No pending invitations
@@ -931,7 +936,7 @@ function TeamAddUserDialog(props: { team: Team }) {
             </div>
           ) : (
             <div className="max-h-44 space-y-2 overflow-y-auto pr-1">
-              {dialogData.invitations.map((invitation) => (
+              {management.invitations.map((invitation) => (
                 <div
                   key={invitation.id}
                   className="flex items-center justify-between gap-3 rounded-xl border border-foreground/[0.08] bg-white/60 px-3 py-2 dark:bg-foreground/[0.03]"
@@ -946,7 +951,7 @@ function TeamAddUserDialog(props: { team: Team }) {
                     className="h-7 px-2"
                     onClick={async () => {
                       await revokeInvitation(props.team.id, invitation.id);
-                      await refreshInvitations();
+                      await refreshTeamData();
                     }}
                   >
                     Revoke
@@ -955,7 +960,7 @@ function TeamAddUserDialog(props: { team: Team }) {
               ))}
             </div>
           )}
-        </div>
+        </div>}
       </div>
     </DesignDialog>
   );

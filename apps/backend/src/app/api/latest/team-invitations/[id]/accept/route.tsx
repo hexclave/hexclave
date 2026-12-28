@@ -2,6 +2,7 @@ import { createTeamMembership } from "@/app/api/latest/team-memberships/crud";
 import { logUserRestrictedInBackground } from "@/lib/compliance-events";
 import { getItemQuantityForCustomer } from "@/lib/payments/customer-data";
 import { arePlanLimitsEnforced, UNLIMITED_ITEM_CAPACITY } from "@/lib/plan-entitlements";
+import { getInvitationEmailsForContactChannel } from "@/lib/team-invitation-emails";
 import { getPrismaClientForTenancy, globalPrismaClient } from "@/prisma-client";
 import { VerificationCodeType } from "@/generated/prisma/client";
 import { createSmartRouteHandler } from "@/route-handlers/smart-route-handler";
@@ -76,17 +77,17 @@ export const POST = createSmartRouteHandler({
 
     // Verify that the target user has a verified email matching the invitation's recipient
     const prisma = await getPrismaClientForTenancy(auth.tenancy);
-    const matchingChannel = await prisma.contactChannel.findFirst({
+    const verifiedEmails = await prisma.contactChannel.findMany({
       where: {
         tenancyId: auth.tenancy.id,
         projectUserId: userId,
         type: 'EMAIL',
         isVerified: true,
-        value: invitationMethod.email,
       },
+      select: { value: true },
     });
 
-    if (!matchingChannel) {
+    if (!verifiedEmails.some(({ value }) => getInvitationEmailsForContactChannel(value).includes(invitationMethod.email))) {
       throw new KnownErrors.VerificationCodeNotFound();
     }
 

@@ -15,6 +15,7 @@ import { Result } from "@hexclave/shared/dist/utils/results";
 import { useMemo } from "react"; // THIS_LINE_PLATFORM react-like
 import { AdminEmailOutbox, AdminSentEmail } from "../..";
 import { EmailConfig, hexclaveAppInternalsSymbol } from "../../common";
+import type { AdminInvoice, AdminInvoicesList, AdminInvoicesListOptions } from "../../customers";
 import { AdminEmailTemplate } from "../../email-templates";
 import { InternalApiKey, InternalApiKeyBase, InternalApiKeyBaseCrudRead, InternalApiKeyCreateOptions, InternalApiKeyFirstView, internalApiKeyCreateOptionsToCrud } from "../../internal-api-keys";
 import { AdminProjectPermission, AdminProjectPermissionDefinition, AdminProjectPermissionDefinitionCreateOptions, AdminProjectPermissionDefinitionUpdateOptions, AdminTeamPermission, AdminTeamPermissionDefinition, AdminTeamPermissionDefinitionCreateOptions, AdminTeamPermissionDefinitionUpdateOptions, adminProjectPermissionDefinitionCreateOptionsToCrud, adminProjectPermissionDefinitionUpdateOptionsToCrud, adminTeamPermissionDefinitionCreateOptionsToCrud, adminTeamPermissionDefinitionUpdateOptionsToCrud } from "../../permissions";
@@ -140,6 +141,38 @@ export class _HexclaveAdminAppImplIncomplete<HasTokenStore extends boolean, Proj
   });
   private readonly _transactionsCache = createCache(async ([cursor, limit, type, customerType, customerId]: [string | undefined, number | undefined, TransactionType | undefined, 'user' | 'team' | 'custom' | undefined, string | undefined]) => {
     return await this._interface.listTransactions({ cursor, limit, type, customerType, customerId });
+  });
+  // Cache keys must be flat primitives (they're compared element-by-element), so
+  // the optional customer filter is spread into two key slots and reassembled
+  // here. `_projectInvoicesCacheKey` guarantees both are set or neither is.
+  private readonly _projectInvoicesCache = createCache(async ([cursor, limit, customerType, customerId]: [string | undefined, number | undefined, 'user' | 'team' | 'custom' | undefined, string | undefined]) => {
+    const response = await this._interface.listProjectInvoices({
+      cursor,
+      limit,
+      customer: customerType == null
+        ? undefined
+        : { type: customerType, id: customerId ?? throwErr("Invoice cache key has a customer type without a customer id; _projectInvoicesCacheKey should always set both") },
+    });
+    return {
+      invoices: response.items.map((item): AdminInvoice => ({
+        id: item.id,
+        stripeInvoiceId: item.stripe_invoice_id,
+        customerType: item.customer_type,
+        customerId: item.customer_id,
+        subscriptionId: item.subscription_id,
+        currentProductId: item.current_product_id,
+        currentProductDisplayName: item.current_product_display_name,
+        isSubscriptionCreationInvoice: item.is_subscription_creation_invoice,
+        status: item.status,
+        amountTotal: item.amount_total,
+        amountPaid: item.amount_paid,
+        currency: item.currency,
+        hostedInvoiceUrl: item.hosted_invoice_url,
+        createdAt: new Date(item.created_at_millis),
+        paidAt: item.paid_at_millis == null ? null : new Date(item.paid_at_millis),
+      })),
+      nextCursor: response.next_cursor,
+    } satisfies AdminInvoicesList;
   });
 
   constructor(options: StackAdminAppConstructorOptions<HasTokenStore, ProjectId>, extraOptions?: { uniqueIdentifier?: string, checkString?: string, interface?: HexclaveAdminInterface }) {
@@ -1115,6 +1148,14 @@ export class _HexclaveAdminAppImplIncomplete<HasTokenStore extends boolean, Proj
     return crud;
   }
 
+  private _projectInvoicesCacheKey(options: AdminInvoicesListOptions): [string | undefined, number | undefined, 'user' | 'team' | 'custom' | undefined, string | undefined] {
+    return [options.cursor, options.limit, options.customerType, options.customerId];
+  }
+
+  async listProjectInvoices(options: AdminInvoicesListOptions): Promise<AdminInvoicesList> {
+    return Result.orThrow(await this._projectInvoicesCache.getOrWait(this._projectInvoicesCacheKey(options), "write-only"));
+  }
+
   // Email Outbox methods
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Complex discriminated union conversion from API response
@@ -1388,6 +1429,10 @@ export class _HexclaveAdminAppImplIncomplete<HasTokenStore extends boolean, Proj
   useTransactions(params: { cursor?: string, limit?: number, type?: TransactionType, customerType?: 'user' | 'team' | 'custom', customerId?: string }): { transactions: Transaction[], nextCursor: string | null } {
     const data = useAsyncCache(this._transactionsCache, [params.cursor, params.limit, params.type, params.customerType, params.customerId] as const, "adminApp.useTransactions()");
     return data;
+  }
+
+  useProjectInvoices(options: AdminInvoicesListOptions): AdminInvoicesList {
+    return useAsyncCache(this._projectInvoicesCache, this._projectInvoicesCacheKey(options), "adminApp.useProjectInvoices()");
   }
   // END_PLATFORM
 

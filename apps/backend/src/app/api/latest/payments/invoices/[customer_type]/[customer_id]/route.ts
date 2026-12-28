@@ -1,11 +1,9 @@
 import { createSmartRouteHandler } from "@/route-handlers/smart-route-handler";
 import { ensureClientCanAccessCustomer } from "@/lib/payments";
+import { listCustomerInvoices, normalizeInvoiceStatus } from "@/lib/payments/invoices";
 import { getPrismaClientForTenancy } from "@/prisma-client";
-import { Prisma } from "@/generated/prisma/client";
 import { customerInvoicesListResponseSchema } from "@hexclave/shared/dist/interface/crud/invoices";
 import { adaptSchema, clientOrHigherAuthTypeSchema, yupNumber, yupObject, yupString } from "@hexclave/shared/dist/schema-fields";
-import { StatusError } from "@hexclave/shared/dist/utils/errors";
-import { typedToUppercase } from "@hexclave/shared/dist/utils/strings";
 
 export const GET = createSmartRouteHandler({
   metadata: {
@@ -47,64 +45,21 @@ export const GET = createSmartRouteHandler({
 
     const prisma = await getPrismaClientForTenancy(auth.tenancy);
     const limit = yupNumber().min(1).max(100).optional().default(10).validateSync(query.limit);
-    const cursorId = query.cursor;
-    let paginationWhere: Prisma.SubscriptionInvoiceWhereInput | undefined;
-    if (cursorId) {
-      const pivot = await prisma.subscriptionInvoice.findUnique({
-        where: {
-          tenancyId_id: {
-            tenancyId: auth.tenancy.id,
-            id: cursorId,
-          },
-        },
-        select: { createdAt: true },
-      });
-      if (!pivot) {
-        throw new StatusError(400, "Invalid cursor");
-      }
-      paginationWhere = {
-        OR: [
-          { createdAt: { lt: pivot.createdAt } },
-          { AND: [{ createdAt: { equals: pivot.createdAt } }, { id: { lt: cursorId } }] },
-        ],
-      };
-    }
-
-    const customerType = typedToUppercase(params.customer_type);
-    const invoices = await prisma.subscriptionInvoice.findMany({
-      where: {
-        tenancyId: auth.tenancy.id,
-        ...(paginationWhere ?? {}),
-        subscription: {
-          customerType,
-          customerId: params.customer_id,
-        },
-      },
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      take: limit,
+    const { invoices, nextCursor } = await listCustomerInvoices({
+      prisma,
+      tenancyId: auth.tenancy.id,
+      customer: { customerType: params.customer_type, customerId: params.customer_id },
+      // This route has always treated an empty cursor (`?cursor=`) as the first page
+      cursor: query.cursor === "" ? undefined : query.cursor,
+      limit,
     });
 
-    const invoiceStatuses = ["draft", "open", "paid", "uncollectible", "void"] as const;
-    type InvoiceStatus = (typeof invoiceStatuses)[number];
-    const allowedStatuses: ReadonlySet<InvoiceStatus> = new Set(invoiceStatuses);
-    const isInvoiceStatus = (value: string | null): value is InvoiceStatus => {
-      if (value === null) {
-        return false;
-      }
-      return allowedStatuses.has(value as InvoiceStatus);
-    };
-
-    const items = invoices.map((invoice) => {
-      const status = isInvoiceStatus(invoice.status) ? invoice.status : null;
-      return {
-        created_at_millis: invoice.createdAt.getTime(),
-        status,
-        amount_total: invoice.amountTotal ?? 0,
-        hosted_invoice_url: invoice.hostedInvoiceUrl ?? null,
-      };
-    });
-
-    const nextCursor = invoices.length === limit ? invoices[invoices.length - 1].id : null;
+    const items = invoices.map((invoice) => ({
+      created_at_millis: invoice.createdAt.getTime(),
+      status: normalizeInvoiceStatus(invoice.status),
+      amount_total: invoice.amountTotal ?? 0,
+      hosted_invoice_url: invoice.hostedInvoiceUrl ?? null,
+    }));
 
     return {
       statusCode: 200,

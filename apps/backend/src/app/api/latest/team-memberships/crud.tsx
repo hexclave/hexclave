@@ -1,7 +1,7 @@
 import { removeManagedMembership } from "@/lib/team-identity";
 import { ensureManualEnrollmentAllowed, ensureTeamSso } from "@/lib/team-identity-access";
 import { withExternalDbSyncUpdate } from "@/lib/external-db-sync";
-import { grantDefaultTeamPermissions } from "@/lib/permissions";
+import { grantDefaultTeamPermissions, listPermissions } from "@/lib/permissions";
 import { lockTeamForUpdate, ensureTeamMembershipDoesNotExist, ensureTeamMembershipExists, ensureUserExists, ensureUserTeamPermissionExists } from "@/lib/request-checks";
 import { Tenancy } from "@/lib/tenancies";
 import { PrismaTransaction } from "@/lib/types";
@@ -13,7 +13,7 @@ import { runAsynchronouslyAndWaitUntil } from "@/utils/background-tasks";
 import { KnownErrors } from "@hexclave/shared";
 import { teamMembershipsCrud } from "@hexclave/shared/dist/interface/crud/team-memberships";
 import { userIdOrMeSchema, yupObject, yupString } from "@hexclave/shared/dist/schema-fields";
-import { StatusError, throwErr } from "@hexclave/shared/dist/utils/errors";
+import { throwErr } from "@hexclave/shared/dist/utils/errors";
 import { createLazyProxy } from "@hexclave/shared/dist/utils/proxies";
 
 
@@ -185,7 +185,29 @@ export const teamMembershipsCrudHandlers = createLazyProxy(() => createCrudHandl
       const binding = await tx.teamDirectoryUser.findFirst({
         where: { ...key, projectUserId: params.user_id, active: true }, select: { id: true },
       });
-      if (binding) throw new StatusError(StatusError.Conflict, 'Deactivate this member in the SCIM directory before removing them.');
+      if (binding) throw new KnownErrors.TeamMemberManagedByScim();
+
+      // The team lock above serializes concurrent removals, so two of them can't both pass these checks and leave the
+      // team without members or without anyone who can remove members.
+      if (auth.project.id === "internal") {
+        const memberCount = await tx.teamMember.count({
+          where: { tenancyId: auth.tenancy.id, teamId: params.team_id },
+        });
+        if (memberCount === 1) {
+          throw new KnownErrors.CannotRemoveLastDashboardTeamMember();
+        }
+        const managers = await listPermissions(tx, {
+          tenancy: auth.tenancy,
+          scope: "team",
+          teamId: params.team_id,
+          permissionId: "$remove_members",
+          recursive: true,
+        });
+        if (managers.some(manager => manager.user_id === params.user_id) && !managers.some(manager => manager.user_id !== params.user_id)) {
+          throw new KnownErrors.CannotRemoveLastDashboardTeamManager();
+        }
+      }
+
       await removeManagedMembership(tx, auth.tenancy, params.team_id, params.user_id);
     });
 

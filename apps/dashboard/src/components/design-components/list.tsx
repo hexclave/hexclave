@@ -12,6 +12,8 @@ import { DesignMenu, type DesignMenuActionItem } from "./menu";
 type DesignListItemButtonBase = {
   id: string,
   label: string,
+  /** Accessible name, for when `label` alone doesn't say what the button acts on (eg. "Remove" on every row). */
+  ariaLabel?: string,
   icon?: React.ReactNode,
   /** "icon" renders an icon-only button; "text" renders a labelled button. Defaults to "text". */
   display?: "icon" | "text",
@@ -62,6 +64,7 @@ function ListItemButtons({ buttons }: { buttons: DesignListItemButton[] }) {
               key={button.id}
               trigger={display === "icon" ? "icon" : "button"}
               triggerLabel={button.label}
+              triggerAriaLabel={button.ariaLabel}
               triggerIcon={display === "icon" ? button.icon : undefined}
               variant="actions"
               align="end"
@@ -81,7 +84,7 @@ function ListItemButtons({ buttons }: { buttons: DesignListItemButton[] }) {
               size="sm"
               className="h-8 w-8 p-0 rounded-lg text-muted-foreground hover:text-foreground hover:bg-foreground/[0.05]"
               onClick={handler}
-              aria-label={button.label}
+              aria-label={button.ariaLabel ?? button.label}
             >
               {button.icon}
             </DesignButton>
@@ -95,6 +98,7 @@ function ListItemButtons({ buttons }: { buttons: DesignListItemButton[] }) {
             size="sm"
             className="h-8 px-3 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-foreground/[0.05] rounded-lg"
             onClick={handler}
+            aria-label={button.ariaLabel}
           >
             {button.label}
           </DesignButton>

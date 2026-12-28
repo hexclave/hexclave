@@ -1,3 +1,5 @@
+import { encodeBase64 } from "@hexclave/shared/dist/utils/bytes";
+import { generateSecureRandomString } from "@hexclave/shared/dist/utils/crypto";
 import { generateTOTP } from "@oslojs/otp";
 import { it } from "../../../../../../helpers";
 import { Auth, backendContext, niceBackendFetch } from "../../../../../backend-helpers";
@@ -61,6 +63,74 @@ it("should sign in users with MFA enabled", async ({ expect }) => {
   // the TOTP code may expire right as we try to use it
   // for this rare case, retry the test once
   retry: 1,
+});
+
+it("should require MFA for users that were created with a TOTP secret", async ({ expect }) => {
+  const email = backendContext.value.mailbox.emailAddress;
+  const password = generateSecureRandomString();
+  const totpSecret = crypto.getRandomValues(new Uint8Array(20));
+  const createResponse = await niceBackendFetch("/api/v1/users", {
+    method: "POST",
+    accessType: "server",
+    body: {
+      primary_email: email,
+      primary_email_verified: true,
+      primary_email_auth_enabled: true,
+      password,
+      totp_secret_base64: encodeBase64(totpSecret),
+    },
+  });
+  expect(createResponse.status).toBe(201);
+  expect(createResponse.body.requires_totp_mfa).toBe(true);
+
+  const signInRes = await niceBackendFetch("/api/v1/auth/password/sign-in", {
+    method: "POST",
+    accessType: "client",
+    body: { email, password },
+  });
+  expect(signInRes).toMatchInlineSnapshot(`
+    NiceResponse {
+      "status": 400,
+      "body": {
+        "code": "MULTI_FACTOR_AUTHENTICATION_REQUIRED",
+        "details": { "attempt_code": <stripped field 'attempt_code'> },
+        "error": "Multi-factor authentication is required for this user.",
+      },
+      "headers": Headers {
+        "x-stack-known-error": "MULTI_FACTOR_AUTHENTICATION_REQUIRED",
+        <some fields may have been hidden>,
+      },
+    }
+  `);
+
+  // The secret passed at creation is the one that completes the sign-in
+  const mfaResponse = await niceBackendFetch("/api/v1/auth/mfa/sign-in", {
+    accessType: "client",
+    method: "POST",
+    body: {
+      code: signInRes.body.details.attempt_code,
+      type: "totp",
+      totp: generateTOTP(totpSecret, 30, 6),
+    },
+  });
+  expect(mfaResponse.status).toBe(200);
+  expect(mfaResponse.body.user_id).toBe(createResponse.body.id);
+}, {
+  // the TOTP code may expire right as we try to use it
+  // for this rare case, retry the test once
+  retry: 1,
+});
+
+it("should not require MFA for users that were created without a TOTP secret", async ({ expect }) => {
+  for (const body of [{}, { totp_secret_base64: null }]) {
+    const createResponse = await niceBackendFetch("/api/v1/users", {
+      method: "POST",
+      accessType: "server",
+      body,
+    });
+    expect(createResponse.status).toBe(201);
+    expect(createResponse.body.requires_totp_mfa).toBe(false);
+  }
 });
 
 it("should reject invalid attempt codes", async ({ expect }) => {

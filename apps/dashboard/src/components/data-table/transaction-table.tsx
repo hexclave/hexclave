@@ -5,7 +5,7 @@
 'use client';
 
 import { useAdminApp } from '@/app/(main)/(protected)/projects/[projectId]/use-admin-app';
-import { ActionCell, ActionDialog, Alert, AlertDescription, AvatarCell, AvatarCellSkeleton, Badge, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SimpleTooltip } from '@/components/ui';
+import { ActionCell, ActionDialog, Alert, AlertDescription, Badge, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SimpleTooltip } from '@/components/ui';
 import type { Icon as PhosphorIcon } from '@phosphor-icons/react';
 import { ArrowClockwiseIcon, ArrowCounterClockwiseIcon, GearIcon, ProhibitIcon, QuestionIcon, ReceiptXIcon, ShoppingCartIcon, ShuffleIcon } from '@phosphor-icons/react';
 import { DataGrid, DataGridToolbar, useDataGridUrlState, useDataSource, type DataGridColumnDef, type DataGridDataSource, type DataGridExportField, type DataGridExportScope } from '@hexclave/dashboard-ui-components';
@@ -15,8 +15,8 @@ import { moneyAmountSchema } from '@hexclave/shared/dist/schema-fields';
 import { moneyAmountToStripeUnits } from '@hexclave/shared/dist/utils/currencies';
 import type { MoneyAmount } from '@hexclave/shared/dist/utils/currency-constants';
 import { SUPPORTED_CURRENCIES } from '@hexclave/shared/dist/utils/currency-constants';
-import React, { Suspense, useCallback, useMemo, useRef, useState } from 'react';
-import { Link } from '../link';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
+import { CustomerCell } from '../payments/customer-cell';
 
 type SourceType = 'subscription' | 'one_time' | 'item_quantity_change' | 'other';
 
@@ -127,45 +127,6 @@ function formatTransactionTypeLabel(transactionType: TransactionType | null): Tr
       return { label: '—', Icon: QuestionIcon };
     }
   }
-}
-
-function UserAvatarCell({ userId }: { userId: string }) {
-  const app = useAdminApp();
-  const user = app.useUser(userId);
-
-  if (!user) {
-    return <AvatarCell fallback='?' />;
-  }
-  return (
-    <Link href={`/projects/${encodeURIComponent(app.projectId)}/users/${encodeURIComponent(userId)}`}>
-      <div className="flex items-center gap-2 max-w-40 truncate">
-        <AvatarCell
-          src={user.profileImageUrl ?? undefined}
-          fallback={user.displayName?.charAt(0) ?? user.primaryEmail?.charAt(0) ?? '?'}
-        />
-        {user.displayName ?? user.primaryEmail}
-      </div>
-    </Link>
-  );
-}
-
-function TeamAvatarCell({ teamId }: { teamId: string }) {
-  const app = useAdminApp();
-  const team = app.useTeam(teamId);
-  if (!team) {
-    return <AvatarCell fallback='?' />;
-  }
-  return (
-    <Link href={`/projects/${encodeURIComponent(app.projectId)}/teams/${encodeURIComponent(teamId)}`}>
-      <div className="flex items-center gap-2 max-w-40 truncate">
-        <AvatarCell
-          src={team.profileImageUrl ?? undefined}
-          fallback={team.displayName.charAt(0)}
-        />
-        {team.displayName}
-      </div>
-    </Link>
-  );
 }
 
 function pickChargedAmountDisplay(entry: MoneyTransferEntry | undefined): string {
@@ -528,19 +489,8 @@ function TransactionTableBody(props: {
       sortable: false,
       renderCell: ({ row }) => {
         const summary = summaryByIdRef.current.get(row.id);
-        if (summary?.customerType === 'user' && summary.customerId) {
-          return (
-            <Suspense fallback={<AvatarCellSkeleton className="max-w-40" />}>
-              <UserAvatarCell userId={summary.customerId} />
-            </Suspense>
-          );
-        }
-        if (summary?.customerType === 'team' && summary.customerId) {
-          return (
-            <Suspense fallback={<AvatarCellSkeleton className="max-w-40" />}>
-              <TeamAvatarCell teamId={summary.customerId} />
-            </Suspense>
-          );
+        if ((summary?.customerType === 'user' || summary?.customerType === 'team') && summary.customerId) {
+          return <CustomerCell customerType={summary.customerType} customerId={summary.customerId} />;
         }
         return (
           <span>

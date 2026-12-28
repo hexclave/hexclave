@@ -91,9 +91,9 @@ curl https://api.hexclave.com/api/v1/ \
   </Accordion>
 
   <Accordion title="What is this 'admin' access type that I see?">
-    If you'd like to build your own version of the Stack dashboard (or update project configuration programmatically), you can use the `admin` access type. These endpoints are very dangerous and you should only use them if you know what you're doing.
+    The `admin` access type is what the Hexclave dashboard uses to manage your project's configuration. Admin keys can't be created from the dashboard's Project Keys page. From your own backend, use your secret server key (`ssk_...`) with the `server` access type; it works with every endpoint that supports `server` access, but not with admin-only endpoints.
 
-    For more information, see the [`HexclaveClientApp` and `HexclaveServerApp` SDK reference](/sdk/objects/hexclave-app).
+    Make configuration changes, such as trusted domains, OAuth providers, and email settings, in the dashboard. If you need to trust many subdomains and you control all of them (for example, your own app served on one subdomain per customer), you can add a single wildcard domain such as `*.example.com` instead of adding each host. See [Domains in the launch checklist](/guides/apps/launch-checklist/overview#domains).
 
   </Accordion>
 

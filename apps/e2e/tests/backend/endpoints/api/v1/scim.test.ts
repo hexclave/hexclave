@@ -158,6 +158,7 @@ it("only deprovisions a bound account, retaining its binding across deactivation
     method: "DELETE", accessType: "server",
   });
   expect(manualRemoval.status).toBe(409);
+  expect(manualRemoval.body.code).toBe("TEAM_MEMBER_MANAGED_BY_SCIM");
   expect(await members()).toMatchObject([{ id: userId }]);
   for (const attempt of [1, 2]) {
     const disabled = await setActive(false);

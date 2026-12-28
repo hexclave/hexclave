@@ -595,6 +595,117 @@ it("errors with item_quantity_insufficient_amount when accepting invite without 
   `);
 });
 
+async function createFullInternalTeamWithInvitation() {
+  backendContext.set({ projectKeys: InternalProjectKeys });
+  const { userId: ownerId } = await Auth.fastSignUp({});
+  const { createProjectResponse } = await Project.create({ display_name: "Test Project (Full Team)" });
+  const teamId: string = createProjectResponse.body.owner_team_id;
+
+  const invitedMailbox = createMailbox();
+  const sendInvitationResponse = await niceBackendFetch("/api/v1/team-invitations/send-code", {
+    method: "POST",
+    accessType: "server",
+    body: {
+      email: invitedMailbox.emailAddress,
+      team_id: teamId,
+      callback_url: "http://localhost:12345/some-callback-url",
+    },
+  });
+  expect(sendInvitationResponse.status).toBe(200);
+
+  return { ownerId, teamId, invitedMailbox, invitationId: sendInvitationResponse.body.id as string };
+}
+
+async function addDashboardAdminSeat(teamId: string) {
+  const response = await niceBackendFetch(`/api/v1/payments/items/team/${teamId}/dashboard_admins/update-quantity?allow_negative=false`, {
+    method: "POST",
+    accessType: "server",
+    body: { delta: 1 },
+  });
+  expect(response.status).toBe(200);
+}
+
+async function getInvitationCode(mailbox: ReturnType<typeof createMailbox>) {
+  const messages = await mailbox.waitForMessagesWithSubject("join");
+  const code = messages.findLast((m) => m.subject.includes("join"))?.body?.text.match(/http:\/\/localhost:12345\/some-callback-url\?code=([a-zA-Z0-9]+)/)?.[1];
+  expect(code).toBeDefined();
+  return code;
+}
+
+it("can accept an invitation by code after the team was full on the first attempt", async ({ expect }) => {
+  const { teamId, invitedMailbox } = await createFullInternalTeamWithInvitation();
+  backendContext.set({ mailbox: invitedMailbox });
+  await Auth.fastSignUpWithEmail();
+  const code = await getInvitationCode(invitedMailbox);
+  const accept = async () => await niceBackendFetch("/api/v1/team-invitations/accept", {
+    method: "POST",
+    accessType: "client",
+    body: { code },
+  });
+
+  const fullTeamResponse = await accept();
+  expect(fullTeamResponse.status).toBe(400);
+  expect(fullTeamResponse.body.code).toBe("ITEM_QUANTITY_INSUFFICIENT_AMOUNT");
+
+  await addDashboardAdminSeat(teamId);
+  const acceptResponse = await accept();
+  expect(acceptResponse.status).toBe(200);
+  const teamsResponse = await niceBackendFetch("/api/v1/teams?user_id=me", { accessType: "client" });
+  expect(teamsResponse.body.items.map((team: { id: string }) => team.id)).toContain(teamId);
+
+  // A successful accept still uses up the invitation
+  const reuseResponse = await accept();
+  expect(reuseResponse.status).toBe(409);
+  expect(reuseResponse.body.code).toBe("VERIFICATION_CODE_ALREADY_USED");
+});
+
+it("can accept an invitation by ID after the team was full on the first attempt", async ({ expect }) => {
+  const { teamId, invitedMailbox, invitationId } = await createFullInternalTeamWithInvitation();
+  backendContext.set({ mailbox: invitedMailbox });
+  await Auth.fastSignUpWithEmail();
+  const accept = async () => await niceBackendFetch(`/api/v1/team-invitations/${invitationId}/accept?user_id=me`, {
+    method: "POST",
+    accessType: "client",
+  });
+  const listInvitationIds = async () => {
+    const response = await niceBackendFetch("/api/v1/team-invitations?user_id=me", { accessType: "client" });
+    return response.body.items.map((item: { id: string }) => item.id);
+  };
+
+  const fullTeamResponse = await accept();
+  expect(fullTeamResponse.status).toBe(400);
+  expect(fullTeamResponse.body.code).toBe("ITEM_QUANTITY_INSUFFICIENT_AMOUNT");
+  expect(await listInvitationIds()).toEqual([invitationId]);
+
+  await addDashboardAdminSeat(teamId);
+  const acceptResponse = await accept();
+  expect(acceptResponse.status).toBe(200);
+  expect(await listInvitationIds()).toEqual([]);
+  const teamsResponse = await niceBackendFetch("/api/v1/teams?user_id=me", { accessType: "client" });
+  expect(teamsResponse.body.items.map((team: { id: string }) => team.id)).toContain(teamId);
+
+  // A successful accept still uses up the invitation
+  const reuseResponse = await accept();
+  expect(reuseResponse.status).toBe(404);
+  expect(reuseResponse.body.code).toBe("VERIFICATION_CODE_NOT_FOUND");
+});
+
+it("lets existing members accept an invitation to a full team, as they don't need another seat", async ({ expect }) => {
+  const { ownerId, invitedMailbox, invitationId } = await createFullInternalTeamWithInvitation();
+  const updateResponse = await niceBackendFetch(`/api/v1/users/${ownerId}`, {
+    method: "PATCH",
+    accessType: "server",
+    body: { primary_email: invitedMailbox.emailAddress, primary_email_verified: true },
+  });
+  expect(updateResponse.status).toBe(200);
+
+  const acceptResponse = await niceBackendFetch(`/api/v1/team-invitations/${invitationId}/accept?user_id=${ownerId}`, {
+    method: "POST",
+    accessType: "server",
+  });
+  expect(acceptResponse.status).toBe(200);
+});
+
 it("should error when untrusted callback URL is provided", async ({ expect }) => {
   const { teamId } = await Team.create();
   const receiveMailbox = createMailbox();
@@ -715,6 +826,20 @@ it("should not allow restricted users (unverified email) to accept team invitati
       },
     }
   `);
+
+  // The rejected attempt must not use up the invitation, so that the user can accept it after verifying their email
+  const checkResponse = await niceBackendFetch("/api/v1/team-invitations/accept/check-code", {
+    method: "POST",
+    accessType: "client",
+    headers: {
+      "x-stack-allow-restricted-user": "true",
+    },
+    body: {
+      code: invitationCode,
+    },
+  });
+  expect(checkResponse.status).toBe(200);
+  expect(checkResponse.body).toEqual({ is_code_valid: true });
 });
 
 it("should not allow anonymous users to accept team invitations", async ({ expect }) => {
@@ -1208,4 +1333,85 @@ it("can accept invitation by ID", async ({ expect }) => {
     method: "GET",
   });
   expect(listResponse.body.items).toHaveLength(0);
+});
+
+it("matches invitations to users regardless of the casing of the invited email", async ({ expect }) => {
+  await Project.createAndSwitch();
+  await Auth.fastSignUp();
+  const { teamId } = await Team.create();
+
+  const receiveMailbox = createMailbox();
+  const invitedEmail = receiveMailbox.emailAddress.toUpperCase();
+  expect(invitedEmail).not.toBe(receiveMailbox.emailAddress);
+  backendContext.set({ userAuth: null });
+  const sendInvitationResponse = await niceBackendFetch("/api/v1/team-invitations/send-code", {
+    method: "POST",
+    accessType: "server",
+    body: {
+      email: invitedEmail,
+      team_id: teamId,
+      callback_url: "http://localhost:12345/some-callback-url",
+    },
+  });
+  expect(sendInvitationResponse.status).toBe(200);
+  const invitationId = sendInvitationResponse.body.id;
+
+  backendContext.set({ mailbox: receiveMailbox });
+  await Auth.fastSignUpWithEmail();
+
+  const listResponse = await niceBackendFetch("/api/v1/team-invitations?user_id=me", {
+    accessType: "client",
+    method: "GET",
+  });
+  expect(listResponse.status).toBe(200);
+  expect(listResponse.body.items).toHaveLength(1);
+  expect(listResponse.body.items[0].id).toBe(invitationId);
+  expect(listResponse.body.items[0].recipient_email).toBe(receiveMailbox.emailAddress.toLowerCase());
+
+  const acceptResponse = await niceBackendFetch(`/api/v1/team-invitations/${invitationId}/accept?user_id=me`, {
+    accessType: "client",
+    method: "POST",
+  });
+  expect(acceptResponse.status).toBe(200);
+  const teamsResponse = await niceBackendFetch("/api/v1/teams?user_id=me", { accessType: "client" });
+  expect(teamsResponse.body.items.map((team: { id: string }) => team.id)).toContain(teamId);
+});
+
+it("matches invitations to users whose contact channel isn't normalized", async ({ expect }) => {
+  await Project.createAndSwitch();
+  await Auth.fastSignUp();
+  const { teamId } = await Team.create();
+  const { userId } = await Auth.fastSignUpWithEmail();
+
+  const channelsResponse = await niceBackendFetch("/api/v1/contact-channels?user_id=me", { accessType: "client" });
+  const channel = channelsResponse.body.items[0];
+  const mixedCaseEmail = channel.value.toUpperCase();
+  // Updating the value without passing the type stores it as is.
+  const updateResponse = await niceBackendFetch(`/api/v1/contact-channels/${userId}/${channel.id}`, {
+    method: "PATCH",
+    accessType: "server",
+    body: { value: mixedCaseEmail, is_verified: true },
+  });
+  expect(updateResponse.status).toBe(200);
+  expect(updateResponse.body.value).toBe(mixedCaseEmail);
+
+  const sendInvitationResponse = await niceBackendFetch("/api/v1/team-invitations/send-code", {
+    method: "POST",
+    accessType: "server",
+    body: {
+      email: mixedCaseEmail,
+      team_id: teamId,
+      callback_url: "http://localhost:12345/some-callback-url",
+    },
+  });
+  expect(sendInvitationResponse.status).toBe(200);
+
+  const listResponse = await niceBackendFetch("/api/v1/team-invitations?user_id=me", { accessType: "client" });
+  expect(listResponse.body.items.map((invitation: { id: string }) => invitation.id)).toEqual([sendInvitationResponse.body.id]);
+
+  const acceptResponse = await niceBackendFetch(`/api/v1/team-invitations/${sendInvitationResponse.body.id}/accept?user_id=me`, {
+    accessType: "client",
+    method: "POST",
+  });
+  expect(acceptResponse.status).toBe(200);
 });

@@ -67,6 +67,12 @@ export type {
 } from "./session-replays";
 
 export type {
+  AdminInvoice,
+  AdminInvoicesList,
+  AdminInvoicesListOptions
+} from "./customers";
+
+export type {
   ProjectConfig
 } from "./project-configs";
 
