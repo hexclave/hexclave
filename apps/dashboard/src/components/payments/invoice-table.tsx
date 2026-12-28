@@ -12,7 +12,7 @@ import { useCallback, useMemo } from 'react';
 import { CustomerCell } from './customer-cell';
 import type { CustomerType } from './customer-selector';
 
-export const INVOICE_TABLE_PAGE_SIZE = 50;
+const INVOICE_TABLE_PAGE_SIZE = 50;
 
 const DATE_SHORT = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 const DATE_LONG = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
@@ -43,7 +43,10 @@ export function formatInvoiceAmount(stripeUnits: number | null, currencyCode: st
     captureError('invoice-table-unsupported-currency', new Error(`Invoice has a currency the dashboard doesn't know how to format: ${code}`));
     return `${stripeUnits} ${code} (minor units)`;
   }
-  const amount = Number(stripeUnitsToMoneyAmount(stripeUnits, currency));
+  // Invoice totals are negative when the customer is owed a credit (eg. proration after a downgrade), but
+  // MoneyAmount can't represent negative values, so convert the absolute value and put the sign back.
+  const absoluteAmount = Number(stripeUnitsToMoneyAmount(Math.abs(stripeUnits), currency));
+  const amount = stripeUnits < 0 ? -absoluteAmount : absoluteAmount;
   return amount.toLocaleString(undefined, {
     style: 'currency',
     currency: currency.code,
@@ -75,16 +78,17 @@ function createInvoiceColumns(options: { showCustomer: boolean }): DataGridColum
       renderCell: ({ row }) => <CustomerCell customerType={row.customerType} customerId={row.customerId} />,
     } satisfies DataGridColumnDef<AdminInvoice>] : []),
     {
-      id: 'product',
-      header: 'Product',
+      // Not simply "Product": after a plan switch, older invoices were for a different product than the one shown here.
+      id: 'currentProduct',
+      header: 'Current product',
       width: 220,
       flex: 1,
       sortable: false,
       cellOverflow: 'wrap',
       renderCell: ({ row }) => (
         <div className="flex min-w-0 flex-col py-1">
-          <span className="truncate text-sm font-medium text-foreground" title={row.productId ?? undefined}>
-            {row.productDisplayName ?? row.productId ?? 'Unknown product'}
+          <span className="truncate text-sm font-medium text-foreground" title={row.currentProductId ?? undefined}>
+            {row.currentProductDisplayName ?? row.currentProductId ?? 'Unknown product'}
           </span>
           <span className="truncate text-xs text-muted-foreground">
             {row.isSubscriptionCreationInvoice ? 'New subscription' : 'Renewal'}

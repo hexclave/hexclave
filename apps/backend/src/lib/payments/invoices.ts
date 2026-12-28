@@ -95,8 +95,8 @@ export function normalizeInvoiceStatus(status: string | null): InvoiceStatus | n
 }
 
 /**
- * `Subscription.product` is a JSON snapshot of the product config at purchase
- * time. Older snapshots aren't guaranteed to have a display name, so read it
+ * `Subscription.product` is a JSON snapshot of the product config from when the
+ * customer purchased, or last switched to, the product. Older snapshots aren't guaranteed to have a display name, so read it
  * defensively rather than assuming the shape.
  */
 function getProductDisplayName(product: Prisma.JsonValue): string | null {
@@ -116,8 +116,8 @@ export function subscriptionInvoiceToAdminRead(invoice: ListedInvoice): AdminInv
     customer_type: typedToLowercase(invoice.subscription.customerType),
     customer_id: invoice.subscription.customerId,
     subscription_id: invoice.subscription.id,
-    product_id: invoice.subscription.productId,
-    product_display_name: getProductDisplayName(invoice.subscription.product),
+    current_product_id: invoice.subscription.productId,
+    current_product_display_name: getProductDisplayName(invoice.subscription.product),
     is_subscription_creation_invoice: invoice.isSubscriptionCreationInvoice,
     status: normalizeInvoiceStatus(invoice.status),
     amount_total: invoice.amountTotal,

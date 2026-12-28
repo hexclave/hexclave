@@ -95,7 +95,13 @@ async function setupProjectWithInvoiceWebhooks() {
       return stripeInvoiceId;
     }
 
-    return { userId, sendInvoice };
+    // Mimics the Stripe side of a plan switch: the subscription keeps its id but points to another product, which the
+    // next webhook syncs. (The product id isn't synced by webhooks; the plan switch route updates it directly.)
+    function switchPlan(newProductId: string, newProduct: typeof product) {
+      subscription.metadata = { productId: newProductId, product: JSON.stringify(newProduct), priceId: "monthly" };
+    }
+
+    return { userId, sendInvoice, switchPlan };
   }
 
   return { createUserCustomer };
@@ -229,14 +235,14 @@ it("lists invoices across the project, filters by customer, and paginates", asyn
             "amount_total": 1200,
             "created_at_millis": <stripped field 'created_at_millis'>,
             "currency": "USD",
+            "current_product_display_name": "Invoice Listing Plan",
+            "current_product_id": "invoice-plan",
             "customer_id": "<stripped UUID>",
             "customer_type": "user",
             "hosted_invoice_url": null,
             "id": "<stripped UUID>",
             "is_subscription_creation_invoice": true,
             "paid_at_millis": 1760000000000,
-            "product_display_name": "Invoice Listing Plan",
-            "product_id": "invoice-plan",
             "status": "paid",
             "stripe_invoice_id": "in_invoices_<stripped UUID>",
             "subscription_id": "<stripped UUID>",
@@ -246,14 +252,14 @@ it("lists invoices across the project, filters by customer, and paginates", asyn
             "amount_total": 1200,
             "created_at_millis": <stripped field 'created_at_millis'>,
             "currency": "USD",
+            "current_product_display_name": "Invoice Listing Plan",
+            "current_product_id": "invoice-plan",
             "customer_id": "<stripped UUID>",
             "customer_type": "user",
             "hosted_invoice_url": "https://invoice.stripe.com/i/alice-second",
             "id": "<stripped UUID>",
             "is_subscription_creation_invoice": false,
             "paid_at_millis": null,
-            "product_display_name": "Invoice Listing Plan",
-            "product_id": "invoice-plan",
             "status": "open",
             "stripe_invoice_id": "in_invoices_<stripped UUID>",
             "subscription_id": "<stripped UUID>",
@@ -263,14 +269,14 @@ it("lists invoices across the project, filters by customer, and paginates", asyn
             "amount_total": 1200,
             "created_at_millis": <stripped field 'created_at_millis'>,
             "currency": "USD",
+            "current_product_display_name": "Invoice Listing Plan",
+            "current_product_id": "invoice-plan",
             "customer_id": "<stripped UUID>",
             "customer_type": "user",
             "hosted_invoice_url": "https://invoice.stripe.com/i/alice-first",
             "id": "<stripped UUID>",
             "is_subscription_creation_invoice": true,
             "paid_at_millis": 1760000000000,
-            "product_display_name": "Invoice Listing Plan",
-            "product_id": "invoice-plan",
             "status": "paid",
             "stripe_invoice_id": "in_invoices_<stripped UUID>",
             "subscription_id": "<stripped UUID>",
@@ -332,6 +338,38 @@ it("lists invoices across the project, filters by customer, and paginates", asyn
       "headers": Headers { <some fields may have been hidden> },
     }
   `);
+}, 60_000);
+
+it("reports the subscription's current product on invoices from before a plan switch", async ({ expect }) => {
+  const { createUserCustomer } = await setupProjectWithInvoiceWebhooks();
+  const customer = await createUserCustomer();
+  const invoice = { status: "paid", total: 1200, amountPaid: 1200, hostedInvoiceUrl: null, paid: true } as const;
+
+  await customer.sendInvoice({ ...invoice, billingReason: "subscription_create" });
+  await waitForAdminInvoiceCount("", 1);
+
+  customer.switchPlan("bigger-invoice-plan", { ...product, displayName: "Bigger Invoice Plan" });
+  await customer.sendInvoice({ ...invoice, billingReason: "subscription_cycle" });
+  await waitForAdminInvoiceCount("", 2);
+
+  const response = await niceBackendFetch("/api/latest/internal/payments/invoices", { accessType: "admin" });
+  expect(response.body.items.map((item: { current_product_display_name: string }) => item.current_product_display_name)).toMatchInlineSnapshot(`
+    [
+      "Bigger Invoice Plan",
+      "Bigger Invoice Plan",
+    ]
+  `);
+}, 60_000);
+
+it("returns the negative totals of credit invoices", async ({ expect }) => {
+  const { createUserCustomer } = await setupProjectWithInvoiceWebhooks();
+  const customer = await createUserCustomer();
+
+  await customer.sendInvoice({ status: "paid", total: -500, amountPaid: 0, billingReason: "subscription_create", hostedInvoiceUrl: null, paid: true });
+  await waitForAdminInvoiceCount("", 1);
+
+  const response = await niceBackendFetch("/api/latest/internal/payments/invoices", { accessType: "admin" });
+  expect(response.body.items[0].amount_total).toBe(-500);
 }, 60_000);
 
 it("rejects invalid limits", async ({ expect }) => {

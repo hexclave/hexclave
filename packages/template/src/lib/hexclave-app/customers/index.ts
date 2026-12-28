@@ -101,8 +101,12 @@ export type AdminInvoice = {
   customerType: "user" | "team" | "custom",
   customerId: string,
   subscriptionId: string,
-  productId: string | null,
-  productDisplayName: string | null,
+  /**
+   * The subscription's product as of now. After a plan switch, this differs from what older invoices of the same
+   * subscription charged for.
+   */
+  currentProductId: string | null,
+  currentProductDisplayName: string | null,
   /** True for the first invoice of a subscription, false for renewals. */
   isSubscriptionCreationInvoice: boolean,
   status: CustomerInvoiceStatus,

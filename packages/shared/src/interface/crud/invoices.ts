@@ -47,8 +47,10 @@ export const adminInvoiceReadSchema = yupObject({
   customer_type: yupString().oneOf(["user", "team", "custom"]).defined(),
   customer_id: yupString().defined(),
   subscription_id: yupString().defined(),
-  product_id: yupString().nullable().defined(),
-  product_display_name: yupString().nullable().defined(),
+  // The subscription's product as of now. Invoices don't record which product they were for, so after a plan switch
+  // this differs from what older invoices of the same subscription charged for.
+  current_product_id: yupString().nullable().defined(),
+  current_product_display_name: yupString().nullable().defined(),
   // True for the first invoice of a subscription (Stripe `billing_reason` of
   // `subscription_create`), false for renewals/proration invoices.
   is_subscription_creation_invoice: yupBoolean().defined(),
