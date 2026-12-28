@@ -847,9 +847,10 @@ export class HexclaveServerInterface extends HexclaveClientInterface {
     return await response.json();
   }
 
-  async deleteServerSession(sessionId: string) {
+  async deleteServerSession(sessionId: string, userId: string) {
     await this.sendServerRequest(
-      urlString`/auth/sessions/${sessionId}`,
+      // The backend requires user_id on every sessions request, even though the session ID alone identifies the session
+      urlString`/auth/sessions/${sessionId}?user_id=${userId}`,
       {
         method: "DELETE",
       },

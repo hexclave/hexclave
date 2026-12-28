@@ -1,18 +1,61 @@
 "use client";
-import { StyledLink } from "@/components/link";
+import { TeamSearchTable } from "@/components/data-table/team-search-table";
+import { UserPickerTable } from "@/components/data-table/user-picker-table";
+import { Link, StyledLink } from "@/components/link";
 import {
   DesignAlert,
   DesignCard,
+  DesignCategoryTabs,
   DesignEditableGrid,
   type DesignEditableGridItem,
 } from "@/components/design-components";
-import { Switch } from "@/components/ui";
+import { Button, Switch } from "@/components/ui";
 import { useUpdateConfig } from "@/components/config-update";
 import { GearSix, KeyIcon, UsersIcon } from "@phosphor-icons/react";
+import { urlString } from "@hexclave/shared/dist/utils/urls";
 import { useMemo, useState } from "react";
 import { AppEnabledGuard } from "../app-enabled-guard";
 import { PageLayout } from "../page-layout";
 import { useAdminApp } from "../use-admin-app";
+
+function ViewKeysButton({ href }: { href: string }) {
+  return (
+    <Button asChild variant="outline" size="sm">
+      {/* Kept short because the shared picker tables have a narrow, fixed-width action column */}
+      <Link href={href}>Keys</Link>
+    </Button>
+  );
+}
+
+/** Keys can only be listed per owner, so this finds the owner and links to the API Keys tab on their page. */
+function ManageKeysCard({ projectId }: { projectId: string }) {
+  const [ownerType, setOwnerType] = useState<"users" | "teams">("users");
+
+  return (
+    <DesignCard
+      title="View and Revoke Keys"
+      subtitle="Find the user or team that owns a key"
+      icon={KeyIcon}
+      glassmorphic
+    >
+      <div className="flex flex-col gap-4">
+        <DesignCategoryTabs
+          categories={[{ id: "users", label: "Users" }, { id: "teams", label: "Teams" }]}
+          selectedCategory={ownerType}
+          onSelect={(id) => setOwnerType(id === "teams" ? "teams" : "users")}
+          showBadge={false}
+          size="sm"
+          glassmorphic={false}
+        />
+        {ownerType === "users" ? (
+          <UserPickerTable action={(user) => <ViewKeysButton href={urlString`/projects/${projectId}/users/${user.id}?tab=api-keys`} />} />
+        ) : (
+          <TeamSearchTable action={(team) => <ViewKeysButton href={urlString`/projects/${projectId}/teams/${team.id}?tab=api-keys`} />} />
+        )}
+      </div>
+    </DesignCard>
+  );
+}
 
 export default function PageClient() {
   const hexclaveAdminApp = useAdminApp();
@@ -100,7 +143,7 @@ export default function PageClient() {
 
   return (
     <AppEnabledGuard appId="api-keys">
-      <PageLayout title="API Keys" description="Configure API key settings for your project">
+      <PageLayout title="API Keys" description="Configure API key settings and manage your users' and teams' keys">
         <DesignAlert
           variant="info"
           title="About API Keys"
@@ -130,6 +173,8 @@ export default function PageClient() {
             className="gap-y-3"
           />
         </DesignCard>
+
+        <ManageKeysCard projectId={project.id} />
       </PageLayout>
     </AppEnabledGuard>
   );

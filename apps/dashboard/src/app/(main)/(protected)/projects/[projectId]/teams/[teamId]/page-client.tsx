@@ -1,4 +1,5 @@
 "use client";
+import { TeamApiKeysSection } from '@/components/api-keys/api-keys-section';
 import { UserPickerTable } from '@/components/data-table/user-picker-table';
 import { TeamMemberTable } from '@/components/data-table/team-member-table';
 import { DesignCategoryTabs, type DesignCategoryTabItem } from "@/components/design-components";
@@ -26,6 +27,7 @@ import { PageLayout } from '../../page-layout';
 import { useAdminApp } from '../../use-admin-app';
 import { TeamAnalyticsSection } from './team-analytics';
 import { TeamIdentitySection } from './team-identity';
+import { TeamInvitationsSection } from './team-invitations';
 import { TeamPaymentsSection } from './team-payments';
 
 const teamMetadataDocsUrl = "https://docs.hexclave.com/guides/apps/teams/overview";
@@ -164,6 +166,7 @@ type TeamPageTabConfig = {
 const TEAM_PAGE_TABS = [
   { id: "members", label: "Members", appId: "teams" },
   { id: "identity", label: "SSO & SCIM", appId: null, icon: ShieldCheckIcon },
+  { id: "api-keys", label: "API Keys", appId: "api-keys" },
   { id: "payments", label: "Payments", appId: "payments" },
   { id: "analytics", label: "Analytics", appId: "analytics" },
   { id: "metadata", label: "Metadata", appId: null, icon: DatabaseIcon },
@@ -269,10 +272,18 @@ function TeamPage({ team }: { team: ServerTeam }) {
             <TeamMemberTable team={team} />
           </Suspense>
         )}
+        {activeTab === "members" && (
+          <Suspense fallback={<TabContentSkeleton sections={1} />}>
+            <TeamInvitationsSection team={team} />
+          </Suspense>
+        )}
         {activeTab === "identity" && (
           <Suspense fallback={<TabContentSkeleton sections={2} />}>
             <TeamIdentitySection key={`${hexclaveAdminApp.projectId}:${team.id}`} team={team} />
           </Suspense>
+        )}
+        {activeTab === "api-keys" && (
+          <TeamApiKeysSection team={team} />
         )}
         {activeTab === "payments" && (
           <Suspense fallback={<TabContentSkeleton sections={1} />}>

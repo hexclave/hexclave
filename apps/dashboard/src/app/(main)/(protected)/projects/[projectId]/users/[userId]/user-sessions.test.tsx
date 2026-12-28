@@ -1,0 +1,85 @@
+// @vitest-environment jsdom
+
+import { stubDataGridLayout } from "@/components/data-table/data-grid-test-layout";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { UserSessionsSection } from "./user-sessions";
+
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(), usePathname: () => "/" }));
+vi.mock("@hexclave/shared/dist/utils/errors", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@hexclave/shared/dist/utils/errors")>(),
+  captureError: vi.fn(),
+}));
+
+beforeEach(stubDataGridLayout);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+function createSession(id: string, cityName: string, isCurrentSession = false) {
+  return {
+    id,
+    userId: "user",
+    createdAt: new Date("2026-01-01T00:00:00Z"),
+    lastUsedAt: new Date("2026-01-02T00:00:00Z"),
+    isImpersonation: false,
+    isCurrentSession,
+    geoInfo: { ip: "192.0.2.1", cityName, countryCode: "CH", regionCode: null, latitude: null, longitude: null, tzIdentifier: null },
+  };
+}
+
+function createUser(initialSessions: ReturnType<typeof createSession>[]) {
+  let sessions = initialSessions;
+  return {
+    getActiveSessions: vi.fn(async () => sessions),
+    revokeSession: vi.fn(async (id: string) => {
+      sessions = sessions.filter((session) => session.id !== id);
+    }),
+    addSession: (session: ReturnType<typeof createSession>) => {
+      sessions = [...sessions, session];
+    },
+  };
+}
+
+it("signs out only the chosen session, after confirmation", async () => {
+  const user = createUser([createSession("1", "Zurich"), createSession("2", "Geneva")]);
+  render(<UserSessionsSection user={user} />);
+  expect(await screen.findByText("Zurich, CH")).toBeTruthy();
+
+  fireEvent.click(screen.getAllByRole("button", { name: "Sign out" })[1]);
+  const dialog = within(await screen.findByRole("dialog"));
+  expect(user.revokeSession).not.toHaveBeenCalled();
+  fireEvent.click(dialog.getByRole("button", { name: "Sign out" }));
+
+  await waitFor(() => expect(screen.queryByText("Geneva, CH")).toBeNull());
+  expect(user.revokeSession.mock.calls).toEqual([["2"]]);
+  expect(screen.getByText("Zurich, CH")).toBeTruthy();
+});
+
+it("signs out everywhere, including sessions started after loading, but not the admin's own session", async () => {
+  const user = createUser([createSession("1", "Zurich"), createSession("mine", "Basel", true)]);
+  render(<UserSessionsSection user={user} />);
+  await screen.findByText("Zurich, CH");
+  user.addSession(createSession("late", "Bern"));
+
+  fireEvent.click(screen.getByRole("button", { name: "Sign out everywhere" }));
+  fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Sign out everywhere" }));
+
+  await waitFor(() => expect(screen.queryByText("Zurich, CH")).toBeNull());
+  expect(user.revokeSession.mock.calls.flat().sort()).toEqual(["1", "late"]);
+  expect(screen.getByText("Basel, CH")).toBeTruthy();
+});
+
+it("shows a load failure instead of an empty list, and can retry", async () => {
+  const user = createUser([createSession("1", "Zurich")]);
+  user.getActiveSessions.mockRejectedValueOnce(new Error("secret details"));
+  render(<UserSessionsSection user={user} />);
+
+  expect(await screen.findByText("Couldn't load sessions.")).toBeTruthy();
+  expect(screen.queryByText("No active sessions")).toBeNull();
+  expect(screen.queryByText(/secret details/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(await screen.findByText("Zurich, CH")).toBeTruthy();
+});
