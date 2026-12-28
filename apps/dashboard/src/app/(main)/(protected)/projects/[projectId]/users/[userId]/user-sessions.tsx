@@ -169,7 +169,7 @@ export function UserSessionsSection({ user }: { user: Pick<ServerUser, "getActiv
         }}
         cancelButton
       >
-        This ends all of this user&apos;s sessions. Access tokens they already hold may keep working for a few minutes until they expire. The user can sign in again.
+        This ends all of this user&apos;s sessions, except for impersonation sessions started by an admin. Access tokens they already hold may keep working for a few minutes until they expire. The user can sign in again.
         {revokeError}
       </ActionDialog>
     </>
