@@ -66,6 +66,23 @@ it("deletes only the confirmed passkey", async () => {
   expect(passkeys[1].delete).toHaveBeenCalledOnce();
 });
 
+it("does not allow overlapping deletions", async () => {
+  const passkeys = [createPasskey("first"), createPasskey("second")];
+  let finishDeletion = () => {};
+  passkeys[0].delete.mockReturnValue(new Promise<void>((resolve) => {
+    finishDeletion = resolve;
+  }));
+  await render({ passkeys, hasPassword: false });
+  await click(0);
+  await click(0);
+  expect(passkeys[0].delete).toHaveBeenCalledOnce();
+
+  const getDeleteButtons = () => getButtons().filter((b) => b.textContent === "Delete");
+  expect(getDeleteButtons().map((b) => b.disabled)).toEqual([true, true]);
+  await act(async () => finishDeletion());
+  expect(getDeleteButtons().map((b) => b.disabled)).toEqual([false, false]);
+});
+
 it("renames passkeys and resets them to the default label", async () => {
   const passkeys = [createPasskey("unnamed"), createPasskey("named", "Work laptop")];
   await render({ passkeys, hasPassword: true });

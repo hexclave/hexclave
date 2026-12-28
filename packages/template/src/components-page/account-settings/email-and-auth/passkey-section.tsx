@@ -32,6 +32,7 @@ export function PasskeySection(props?: {
   const contactChannels = user.useContactChannels();
   const passkeys = user.usePasskeys();
   const [confirmingPasskeyId, setConfirmingPasskeyId] = useState<string | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [registrationError, setRegistrationError] = useState<string | null>(null);
 
   const isLastAuth = passkeys.length === 1 && !user.hasPassword && user.oauthProviders.length === 0 && !user.otpAuthEnabled;
@@ -49,6 +50,17 @@ export function PasskeySection(props?: {
   };
 
   const getDefaultPasskeyName = (passkey: Passkey) => passkey.isSynced ? t("Synced passkey") : t("Single-device passkey");
+
+  const handleDelete = async (passkey: Passkey) => {
+    // Only one deletion may run at a time, as isLastAuth is outdated until the list has refreshed. Otherwise, overlapping
+    // deletions could remove the user's last sign-in method.
+    setIsDeleting(true);
+    try {
+      await passkey.delete();
+    } finally {
+      setIsDeleting(false);
+    }
+  };
 
   const handleRename = async (passkey: Passkey, newName: string) => {
     const displayName = newName.trim();
@@ -72,11 +84,11 @@ export function PasskeySection(props?: {
           </div>
           {!isLastAuth && (confirmingPasskeyId === passkey.id ? (
             <div className='flex gap-2'>
-              <Button variant='destructive' onClick={async () => await passkey.delete()}>{t("Delete")}</Button>
+              <Button variant='destructive' disabled={isDeleting} onClick={async () => await handleDelete(passkey)}>{t("Delete")}</Button>
               <Button variant='secondary' onClick={() => setConfirmingPasskeyId(null)}>{t("Cancel")}</Button>
             </div>
           ) : (
-            <Button variant='secondary' onClick={() => setConfirmingPasskeyId(passkey.id)}>{t("Delete")}</Button>
+            <Button variant='secondary' disabled={isDeleting} onClick={() => setConfirmingPasskeyId(passkey.id)}>{t("Delete")}</Button>
           ))}
         </div>
       ))}

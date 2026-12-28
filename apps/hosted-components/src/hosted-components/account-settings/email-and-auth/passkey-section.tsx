@@ -50,6 +50,7 @@ function PasskeySectionInner({ user }: { user: CurrentUser }) {
   const contactChannels = user.useContactChannels();
   const passkeys = user.usePasskeys();
   const [confirmingPasskeyId, setConfirmingPasskeyId] = useState<string | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [registrationError, setRegistrationError] = useState<string | null>(null);
 
   const isLastAuth = passkeys.length === 1 && !user.hasPassword && user.oauthProviders.length === 0 && !user.otpAuthEnabled;
@@ -59,6 +60,17 @@ function PasskeySectionInner({ user }: { user: CurrentUser }) {
   const handleAddNewPasskey = async () => {
     const result = await user.registerPasskey();
     setRegistrationError(result.status === "error" ? result.error.message : null);
+  };
+
+  const handleDelete = async (passkey: Passkey) => {
+    // Only one deletion may run at a time, as isLastAuth is outdated until the list has refreshed. Otherwise, overlapping
+    // deletions could remove the user's last sign-in method.
+    setIsDeleting(true);
+    try {
+      await passkey.delete();
+    } finally {
+      setIsDeleting(false);
+    }
   };
 
   const handleRename = async (passkey: Passkey, newName: string) => {
@@ -85,7 +97,8 @@ function PasskeySectionInner({ user }: { user: CurrentUser }) {
               <div className='flex gap-2'>
                 <Button
                   variant='destructive'
-                  onClick={async () => await passkey.delete()}
+                  disabled={isDeleting}
+                  onClick={async () => await handleDelete(passkey)}
                   className={cn(getButtonRadiusClassName(design), "text-xs")}
                 >
                   Delete
@@ -101,6 +114,7 @@ function PasskeySectionInner({ user }: { user: CurrentUser }) {
             ) : (
               <Button
                 variant='outline'
+                disabled={isDeleting}
                 onClick={() => setConfirmingPasskeyId(passkey.id)}
                 className={getOutlineButtonClassName(design, "text-xs text-red-500 hover:text-red-600")}
               >
