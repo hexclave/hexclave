@@ -5,6 +5,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 type RowsState<T> = { status: "loading" | "error" | "ok", rows: T[] };
 
+type LoadedRows<T> = RowsState<T> & { load: () => Promise<T[]> };
+
 /**
  * Loads rows that have no reactive SDK hook, and lets the caller reload them after a mutation. `load` must be
  * referentially stable; passing a new one starts over from the loading state.
@@ -13,7 +15,7 @@ type RowsState<T> = { status: "loading" | "error" | "ok", rows: T[] };
  * list that may be out of date.
  */
 export function useReloadableRows<T>(load: () => Promise<T[]>) {
-  const [state, setState] = useState<RowsState<T>>({ status: "loading", rows: [] });
+  const [loaded, setLoaded] = useState<LoadedRows<T> | null>(null);
   const latestRequestRef = useRef(0);
   // Starting a request makes the results of all earlier ones be ignored
   const startRequest = useCallback(() => ++latestRequestRef.current, []);
@@ -24,19 +26,21 @@ export function useReloadableRows<T>(load: () => Promise<T[]>) {
     if (request !== latestRequestRef.current) return;
     if (result.status === "error") {
       captureError("use-reloadable-rows", result.error);
-      setState({ status: "error", rows: [] });
+      setLoaded({ load, status: "error", rows: [] });
       return;
     }
-    setState({ status: "ok", rows: result.data });
+    setLoaded({ load, status: "ok", rows: result.data });
   }, [load, startRequest]);
 
   useEffect(() => {
-    setState({ status: "loading", rows: [] });
     runAsynchronously(reload());
     return () => {
       startRequest();
     };
   }, [reload, startRequest]);
 
+  // Checked while rendering, as resetting the state in an effect would still show the previous loader's rows (for example
+  // another user's sessions) for one render
+  const state: RowsState<T> = loaded?.load === load ? { status: loaded.status, rows: loaded.rows } : { status: "loading", rows: [] };
   return { ...state, reload };
 }

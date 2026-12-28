@@ -72,6 +72,27 @@ it("signs out everywhere, including sessions started after loading, but not the 
   expect(screen.getByText("Basel, CH")).toBeTruthy();
 });
 
+it("still signs out the other sessions when one fails, and says how many are left", async () => {
+  const user = createUser([createSession("1", "Zurich"), createSession("2", "Geneva"), createSession("3", "Bern")]);
+  user.revokeSession.mockRejectedValueOnce(new Error("secret details"));
+  render(<UserSessionsSection user={user} />);
+  await screen.findByText("Zurich, CH");
+
+  fireEvent.click(screen.getByRole("button", { name: "Sign out everywhere" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  fireEvent.click(dialog.getByRole("button", { name: "Sign out everywhere" }));
+
+  expect(await dialog.findByText("Couldn't sign out 1 session")).toBeTruthy();
+  expect(screen.queryByText(/secret details/)).toBeNull();
+  expect(screen.getByText("Zurich, CH")).toBeTruthy();
+  expect(screen.queryByText("Geneva, CH")).toBeNull();
+  expect(screen.queryByText("Bern, CH")).toBeNull();
+
+  fireEvent.click(dialog.getByRole("button", { name: "Sign out everywhere" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(screen.queryByText("Zurich, CH")).toBeNull();
+});
+
 it("shows a load failure instead of an empty list, and can retry", async () => {
   const user = createUser([createSession("1", "Zurich")]);
   user.getActiveSessions.mockRejectedValueOnce(new Error("secret details"));

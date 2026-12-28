@@ -1,12 +1,14 @@
 "use client";
 
-import { DesignBadge } from "@/components/design-components";
+import { DesignAlert, DesignBadge } from "@/components/design-components";
 import { ActionDialog, Button } from "@/components/ui";
 import { useReloadableRows } from "@/hooks/use-reloadable-rows";
 import type { DataGridColumnDef } from "@hexclave/dashboard-ui-components";
 import type { ServerUser } from "@hexclave/next";
 import { fromNow } from "@hexclave/shared/dist/utils/dates";
+import { captureError } from "@hexclave/shared/dist/utils/errors";
 import { mapWithConcurrency } from "@hexclave/shared/dist/utils/promises";
+import { Result } from "@hexclave/shared/dist/utils/results";
 import { useCallback, useMemo, useState } from "react";
 import { TableLoadError, UserPageTableSection } from "./user-page-table-section";
 
@@ -24,15 +26,31 @@ export function UserSessionsSection({ user }: { user: Pick<ServerUser, "getActiv
   const { status, rows: sessions, reload } = useReloadableRows(load);
   const [sessionToRevoke, setSessionToRevoke] = useState<UserSession | null>(null);
   const [isRevokeAllOpen, setIsRevokeAllOpen] = useState(false);
+  const [failedCount, setFailedCount] = useState(0);
 
   const revoke = async (sessionsToRevoke: UserSession[]) => {
-    try {
-      await mapWithConcurrency(sessionsToRevoke, revokeConcurrency, async (session) => await user.revokeSession(session.id));
-    } finally {
-      // Also after a failure, as some of the sessions may have been revoked (or were already gone)
-      await reload();
-    }
+    setFailedCount(0);
+    // Failures are collected instead of thrown, so that one session that can't be revoked (for example because it just
+    // ended) doesn't leave the others signed in, and the reload only starts once every request is done
+    const results = await mapWithConcurrency(sessionsToRevoke, revokeConcurrency, async (session) => (
+      await Result.fromThrowingAsync(async () => await user.revokeSession(session.id))
+    ));
+    await reload();
+    const errors = results.flatMap((result) => result.status === "error" ? [result.error] : []);
+    if (errors.length === 0) return;
+    for (const error of errors) captureError("revoke-user-session", error);
+    setFailedCount(errors.length);
+    return "prevent-close" as const;
   };
+
+  const revokeError = failedCount > 0 && (
+    <DesignAlert
+      className="mt-3"
+      variant="error"
+      title={`Couldn't sign out ${failedCount} ${failedCount === 1 ? "session" : "sessions"}`}
+      description="The list has been refreshed. Any session that is still shown there is still signed in, so please try again."
+    />
+  );
 
   const columns = useMemo<DataGridColumnDef<UserSession>[]>(() => [
     {
@@ -117,33 +135,42 @@ export function UserSessionsSection({ user }: { user: Pick<ServerUser, "getActiv
         title="Sign out session"
         danger
         open={sessionToRevoke !== null}
-        onOpenChange={(open) => { if (!open) setSessionToRevoke(null); }}
+        onOpenChange={(open) => {
+          if (open) return;
+          setSessionToRevoke(null);
+          setFailedCount(0);
+        }}
         okButton={{
           label: "Sign out",
           onClick: async () => {
-            if (sessionToRevoke != null) await revoke([sessionToRevoke]);
+            if (sessionToRevoke != null) return await revoke([sessionToRevoke]);
           },
         }}
         cancelButton
       >
         This ends the session. An access token it already holds may keep working for a few minutes until it expires. The user can sign in again.
+        {revokeError}
       </ActionDialog>
       <ActionDialog
         title="Sign out everywhere"
         danger
         open={isRevokeAllOpen}
-        onOpenChange={setIsRevokeAllOpen}
+        onOpenChange={(open) => {
+          setIsRevokeAllOpen(open);
+          setFailedCount(0);
+        }}
         okButton={{
           label: "Sign out everywhere",
           onClick: async () => {
             // Fetched again so that sessions started since the table was loaded are included
             const latestSessions = await user.getActiveSessions();
-            await revoke(latestSessions.filter((session) => !session.isCurrentSession));
+            return await revoke(latestSessions.filter((session) => !session.isCurrentSession));
           },
         }}
         cancelButton
       >
         This ends all of this user&apos;s sessions. Access tokens they already hold may keep working for a few minutes until they expire. The user can sign in again.
+        {revokeError}
       </ActionDialog>
     </>
   );
