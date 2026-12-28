@@ -1,5 +1,6 @@
 "use client";
 
+import { UserApiKeysSection } from "@/components/api-keys/api-keys-section";
 import { TeamSearchTable } from "@/components/data-table/team-search-table";
 import { getExternalAuthProviderLabel } from "@/components/data-table/user-table";
 import { DesignCategoryTabs, DesignEditableGrid, DesignMenu, type DesignCategoryTabItem, type DesignEditableGridItem, type DesignMenuActionItem } from "@/components/design-components";
@@ -66,6 +67,7 @@ import { UserAnalyticsSection } from "./user-analytics";
 import { UserPageTableSection } from "./user-page-table-section";
 import { UserPaymentsSection } from "./user-payments";
 import { UserEmailsSection } from "./user-emails";
+import { UserSessionsSection } from "./user-sessions";
 import dynamic from "next/dynamic";
 
 // The session-replays page is ~2k LOC and pulls rrweb in via dynamic imports.
@@ -1917,6 +1919,7 @@ type UserPageTabConfig = {
 const USER_PAGE_TABS = [
   { id: "authentication", label: "Authentication", appId: "authentication" },
   { id: "teams", label: "Teams", appId: "teams" },
+  { id: "api-keys", label: "API Keys", appId: "api-keys" },
   { id: "emails", label: "Emails", appId: "emails" },
   { id: "payments", label: "Payments", appId: "payments" },
   { id: "analytics", label: "Analytics", appId: "analytics" },
@@ -2035,6 +2038,7 @@ function UserPage({ user }: { user: ServerUser }) {
                 <ContactChannelsSection user={user} />
                 <OAuthProvidersSection user={user} />
                 <ExternalAuthProvidersSection user={user} />
+                <UserSessionsSection user={user} />
                 <FraudSection user={user} />
               </div>
             </Suspense>
@@ -2043,6 +2047,9 @@ function UserPage({ user }: { user: ServerUser }) {
             <Suspense fallback={<TabContentSkeleton sections={1} />}>
               <UserTeamsSection user={user} />
             </Suspense>
+          )}
+          {activeTab === "api-keys" && (
+            <UserApiKeysSection user={user} />
           )}
           {activeTab === "emails" && (
             <Suspense fallback={<TabContentSkeleton sections={1} />}>

@@ -1,6 +1,7 @@
 "use client";
 
 import { createDefaultDataGridState, DataGrid, type DataGridColumnDef, type DataGridSortModel, useDataGridUrlState, useDataSource } from "@hexclave/dashboard-ui-components";
+import { DesignButton } from "@/components/design-components";
 import { useState, type ReactNode } from "react";
 
 type UserPageTableSectionProps<TRow> = {
@@ -130,5 +131,15 @@ export function UserPageTableSection<TRow,>({
         />
       )}
     </section>
+  );
+}
+
+/** Pass as `error` to a UserPageTableSection. The raw error isn't shown, as SDK errors can carry a full retry log. */
+export function TableLoadError({ message, onRetry }: { message: string, onRetry: () => Promise<void> }) {
+  return (
+    <div className="flex items-center gap-3" role="alert">
+      <span>{message}</span>
+      <DesignButton type="button" size="sm" variant="outline" onClick={onRetry}>Retry</DesignButton>
+    </div>
   );
 }

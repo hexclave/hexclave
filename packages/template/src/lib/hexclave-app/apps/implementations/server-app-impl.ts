@@ -684,7 +684,7 @@ export class _HexclaveServerAppImplIncomplete<HasTokenStore extends boolean, Pro
       },
 
       async revokeSession(sessionId: string) {
-        await app._interface.deleteServerSession(sessionId);
+        await app._interface.deleteServerSession(sessionId, crud.id);
       },
       async setDisplayName(displayName: string | null) {
         return await this.update({ displayName });
