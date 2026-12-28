@@ -122,6 +122,22 @@ describe("dashboard team member management", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("names the member whose removal failed after another confirmation was opened", async () => {
+    const { removeUser } = setup();
+    let failRemoval = () => {};
+    removeUser.mockImplementationOnce(() => new Promise<void>((_resolve, reject) => {
+      failRemoval = () => reject(new Error("Upstream internal details"));
+    }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove Other admin from team" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove member" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove Third member from team" }));
+
+    await act(async () => failRemoval());
+    expect(screen.getByRole("dialog").textContent).toContain("Third member");
+    expect(screen.getByRole("alert").textContent).toMatchInlineSnapshot(`"Could not remove member: Other admin: Something went wrong. Please try again."`);
+  });
+
   it("tells admins why a directory-managed member can't be removed", async () => {
     const { removeUser } = setup();
     removeUser.mockRejectedValueOnce(new KnownErrors.TeamMemberManagedByScim());

@@ -67,7 +67,9 @@ export function RemoveTeamMemberDialog(props: {
           captureError("dashboard-team-member-removal", cause);
           // Known errors (eg. "last member") carry messages meant for users; anything
           // else may contain internal details, so only a generic message is shown.
-          props.onError(KnownError.isKnownError(cause) ? cause.humanReadableMessage : "The member could not be removed. Please try again.");
+          const reason = KnownError.isKnownError(cause) ? cause.humanReadableMessage : "Something went wrong. Please try again.";
+          // Name the member: this can arrive after the dialog was dismissed and reopened for someone else.
+          props.onError(`${memberName}: ${reason}`);
           return;
         }
         removedRef.current = true;
