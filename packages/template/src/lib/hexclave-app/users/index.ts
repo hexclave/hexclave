@@ -64,6 +64,18 @@ export type ServerOAuthProvider = {
   delete(): Promise<void>,
 };
 
+export type Passkey = {
+  readonly id: string,
+  readonly userId: string,
+  readonly createdAt: Date,
+  /**
+   * Whether the passkey can be synced across devices (eg. by a password manager), as opposed to being bound to a single
+   * device (eg. a hardware security key).
+   */
+  readonly isSynced: boolean,
+  delete(): Promise<void>,
+};
+
 
 /**
  * Contains everything related to the current user session.
@@ -271,6 +283,7 @@ export type UserExtra = {
   registerPasskey(options?: { hostname?: string }): Promise<Result<undefined, KnownErrors["PasskeyRegistrationFailed"] | KnownErrors["PasskeyWebAuthnError"]>>,
 }
 & AsyncStoreProperty<"apiKeys", [options?: { memberTeamId: string }], UserApiKey[], true>
+& AsyncStoreProperty<"passkeys", [], Passkey[], true>
 & AsyncStoreProperty<"team", [id: string], Team | null, false>
 & AsyncStoreProperty<"teams", [options?: ListTeamsOptions], Team[] & { nextCursor: string | null }, true>
 & AsyncStoreProperty<"teamInvitations", [], ReceivedTeamInvitation[], true>

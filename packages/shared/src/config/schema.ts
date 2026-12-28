@@ -120,6 +120,7 @@ const branchAuthSchema = yupObject({
   }),
   passkey: yupObject({
     allowSignIn: yupBoolean(),
+    countsAsMfa: yupBoolean(),
   }),
   oauth: yupObject({
     accountMergeStrategy: yupString().oneOf(['link_method', 'raise_error', 'allow_duplicates']).optional(),
@@ -999,6 +1000,7 @@ const organizationConfigDefaults = {
     },
     passkey: {
       allowSignIn: false,
+      countsAsMfa: false,
     },
     oauth: {
       accountMergeStrategy: 'link_method',

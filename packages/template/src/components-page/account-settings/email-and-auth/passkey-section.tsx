@@ -29,13 +29,11 @@ export function PasskeySection(props?: {
   const hexclaveApp = useStackApp();
   const project = hexclaveApp.useProject();
   const contactChannels = user.useContactChannels();
+  const passkeys = user.usePasskeys();
+  const [confirmingPasskeyId, setConfirmingPasskeyId] = useState<string | null>(null);
+  const [registrationError, setRegistrationError] = useState<string | null>(null);
 
-
-  // passkey is enabled if there is a passkey
-  const hasPasskey = user.passkeyAuthEnabled;
-
-  const isLastAuth = user.passkeyAuthEnabled && !user.hasPassword && user.oauthProviders.length === 0 && !user.otpAuthEnabled;
-  const [showConfirmationModal, setShowConfirmationModal] = useState(false);
+  const isLastAuth = passkeys.length === 1 && !user.hasPassword && user.oauthProviders.length === 0 && !user.otpAuthEnabled;
 
   // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
   const hasValidEmail = contactChannels.filter(x => x.type === 'email' && x.isVerified && x.usedForAuth).length > 0;
@@ -44,65 +42,42 @@ export function PasskeySection(props?: {
     return null;
   }
 
-  const handleDeletePasskey = async () => {
-    await user.update({ passkeyAuthEnabled: false });
-    setShowConfirmationModal(false);
-  };
-
-
   const handleAddNewPasskey = async () => {
-    await user.registerPasskey();
+    const result = await user.registerPasskey();
+    setRegistrationError(result.status === "error" ? result.error.message : null);
   };
 
   return (
-    <>
-      <Section title={t("Passkey")} description={hasPasskey ? t("Passkey registered") : t("Register a passkey")}>
-        <div className='flex md:justify-end gap-2'>
-          {!hasValidEmail && (
-            <Typography variant='secondary' type='label'>{t("To enable Passkey sign-in, please add a verified sign-in email.")}</Typography>
-          )}
-          {hasValidEmail && hasPasskey && isLastAuth && (
-            <Typography variant='secondary' type='label'>{t("Passkey sign-in is enabled and cannot be disabled as it is currently the only sign-in method")}</Typography>
-          )}
-          {!hasPasskey && hasValidEmail && (
-            <div>
-              <Button onClick={handleAddNewPasskey} variant='secondary'>{t("Add new passkey")}</Button>
+    <Section title={t("Passkeys")} description={t("Sign in with your fingerprint, face, screen lock, or security key. You can add one passkey per device or password manager.")}>
+      {passkeys.map((passkey) => (
+        <div key={passkey.id} className='flex items-center justify-between gap-4 w-full'>
+          <div>
+            <Typography>{passkey.isSynced ? t("Synced passkey") : t("Single-device passkey")}</Typography>
+            <Typography variant='secondary' type='footnote'>
+              {t("Added {date}", { date: passkey.createdAt.toLocaleDateString() })}
+            </Typography>
+          </div>
+          {confirmingPasskeyId === passkey.id ? (
+            <div className='flex gap-2'>
+              <Button variant='destructive' onClick={async () => await passkey.delete()}>{t("Delete")}</Button>
+              <Button variant='secondary' onClick={() => setConfirmingPasskeyId(null)}>{t("Cancel")}</Button>
             </div>
-          )}
-          {hasValidEmail && hasPasskey && !isLastAuth && !showConfirmationModal && (
-            <Button
-              variant='secondary'
-              onClick={() => setShowConfirmationModal(true)}
-            >
-              {t("Delete Passkey")}
-            </Button>
-          )}
-          {hasValidEmail && hasPasskey && !isLastAuth && showConfirmationModal && (
-            <div className='flex flex-col gap-2'>
-              <Typography variant='destructive'>
-                {t("Are you sure you want to disable Passkey sign-in? You will not be able to sign in with your passkey anymore.")}
-              </Typography>
-              <div className='flex gap-2'>
-                <Button
-                  variant='destructive'
-                  onClick={handleDeletePasskey}
-                >
-                  {t("Disable")}
-                </Button>
-                <Button
-                  variant='secondary'
-                  onClick={() => setShowConfirmationModal(false)}
-                >
-                  {t("Cancel")}
-                </Button>
-              </div>
-            </div>
+          ) : !isLastAuth && (
+            <Button variant='secondary' onClick={() => setConfirmingPasskeyId(passkey.id)}>{t("Delete")}</Button>
           )}
         </div>
-      </Section>
-
-
-    </>
-
+      ))}
+      {isLastAuth && (
+        <Typography variant='secondary' type='label'>{t("You cannot delete this passkey as it is currently your only sign-in method.")}</Typography>
+      )}
+      {hasValidEmail ? (
+        <Button onClick={handleAddNewPasskey} variant='secondary'>{t("Add new passkey")}</Button>
+      ) : (
+        <Typography variant='secondary' type='label'>{t("To enable Passkey sign-in, please add a verified sign-in email.")}</Typography>
+      )}
+      {registrationError != null && (
+        <Typography variant='destructive' type='label'>{registrationError}</Typography>
+      )}
+    </Section>
   );
 }

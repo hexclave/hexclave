@@ -96,7 +96,7 @@ These fields control who can create accounts and which sign-in methods are avail
 | `auth.allowSignUp` | `boolean` | `true` | Allows new users to sign up. Server-side user creation can still create users even when this is `false`. |
 | `auth.password` | `{ allowSignIn?: boolean }` | `{ allowSignIn: false }` | Configures email and password auth. `allowSignIn` allows users to sign in with a password. |
 | `auth.otp` | `{ allowSignIn?: boolean }` | `{ allowSignIn: false }` | Configures one-time passcode or magic-link style auth. `allowSignIn` allows users to sign in with OTP. |
-| `auth.passkey` | `{ allowSignIn?: boolean }` | `{ allowSignIn: false }` | Configures passkey auth. `allowSignIn` allows users to sign in with passkeys. |
+| `auth.passkey` | `{ allowSignIn?: boolean, countsAsMfa?: boolean }` | `{ allowSignIn: false, countsAsMfa: false }` | Configures passkey auth. `allowSignIn` allows users to sign in with passkeys. `countsAsMfa` lets users with 2FA skip the TOTP code when they sign in with a passkey that verified their biometrics or PIN. |
 
 For more information on sign-up, sign-in, and user sessions, see the [Authentication app docs](/guides/apps/authentication/overview) and [User Fundamentals](/guides/getting-started/user-fundamentals).
 

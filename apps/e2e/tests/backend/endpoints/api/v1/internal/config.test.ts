@@ -83,7 +83,10 @@ describe("basic config operations", () => {
             "providers": {},
           },
           "otp": { "allowSignIn": false },
-          "passkey": { "allowSignIn": false },
+          "passkey": {
+            "allowSignIn": false,
+            "countsAsMfa": false,
+          },
           "password": { "allowSignIn": true },
           "signUpRules": {},
           "signUpRulesDefaultAction": "allow",

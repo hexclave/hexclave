@@ -1056,6 +1056,9 @@ export const contactChannelIsVerifiedSchema = yupBoolean().meta({ openapiField: 
 export const contactChannelIsPrimarySchema = yupBoolean().meta({ openapiField: { description: 'Whether the contact channel is the primary contact channel. If this is set to `true`, it will be used for authentication and notifications by default.', exampleValue: true } });
 
 // OAuth providers
+export const passkeyIdSchema = yupString().uuid().meta({ openapiField: { description: _idDescription('passkey'), exampleValue: 'b3d396b8-c574-4c80-97b3-50031675ceb2' } });
+export const passkeyCreatedAtMillisSchema = yupNumber().meta({ openapiField: { description: 'The time the passkey was registered, in milliseconds since epoch', exampleValue: 1630000000000 } });
+export const passkeyIsSyncedSchema = yupBoolean().meta({ openapiField: { description: 'Whether the passkey can be synced across devices (eg. by a password manager), as opposed to being bound to a single device (eg. a hardware security key)', exampleValue: true } });
 export const oauthProviderIdSchema = yupString().uuid().meta({ openapiField: { description: _idDescription('OAuth provider'), exampleValue: 'b3d396b8-c574-4c80-97b3-50031675ceb2' } });
 export const oauthProviderEmailSchema = emailSchema.meta({ openapiField: { description: 'Email of the OAuth provider. This is used to display and identify the OAuth provider in the UI.', exampleValue: 'test@gmail.com' } });
 export const oauthProviderTypeSchema = yupString().oneOf(allProviders).meta({ openapiField: { description: `OAuth provider type, one of ${allProviders.map(x => `\`${x}\``).join(', ')}`, exampleValue: 'google' } });

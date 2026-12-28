@@ -52,4 +52,14 @@ This guide explains how to set up Passkey authentication with Hexclave. Passkeys
 
 3. **Cross-device authentication**: Users can create passkeys on one device and use them to sign in on another device using QR codes or nearby device detection.
 
+## Multiple Passkeys
+
+Users can register one passkey per device or password manager, for example one on their phone, one on their laptop, and a hardware security key as a backup. They can add and remove passkeys in their account settings, or you can build your own UI with `user.listPasskeys()`, `user.registerPasskey()`, and `passkey.delete()`.
+
+## Passkeys and Two-Factor Authentication
+
+By default, users with [2FA](/guides/apps/authentication/auth-providers/two-factor-auth) enabled have to enter a TOTP code after signing in with a passkey. Since a passkey that is unlocked with biometrics or a PIN is already multi-factor, you can skip the code by enabling **Passkeys count as 2FA** below the **Passkey** toggle in the dashboard, or in your config file with `auth.passkey.countsAsMfa`.
+
+Users are still asked for a TOTP code if their authenticator did not verify their biometrics or PIN, such as a security key without a PIN, and when they sign in with any other method.
+
 For the most up-to-date compatibility information, refer to the [WebAuthn browser compatibility chart](https://caniuse.com/webauthn).

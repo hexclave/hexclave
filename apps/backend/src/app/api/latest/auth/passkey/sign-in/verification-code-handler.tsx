@@ -116,9 +116,9 @@ export const passkeySignInVerificationCodeHandler = createVerificationCodeHandle
     // Update counter
     await prisma.passkeyAuthMethod.update({
       where: {
-        tenancyId_projectUserId: {
+        tenancyId_authMethodId: {
           tenancyId: tenancy.id,
-          projectUserId: passkey.projectUserId,
+          authMethodId: passkey.authMethodId,
         }
       },
       data: {
@@ -128,7 +128,11 @@ export const passkeySignInVerificationCodeHandler = createVerificationCodeHandle
 
     const user = passkey.projectUser;
 
-    if (user.requiresTotpMfa) {
+    // A passkey is only multi-factor if the authenticator verified the user (biometrics or PIN). We request user
+    // verification as "preferred", so eg. a security key without a PIN can still sign in but has to provide a TOTP.
+    const isPasskeyMfa = tenancy.config.auth.passkey.countsAsMfa && authenticationInfo.userVerified;
+
+    if (user.requiresTotpMfa && !isPasskeyMfa) {
       throw await createMfaRequiredError({
         project: tenancy.project,
         branchId: tenancy.branchId,

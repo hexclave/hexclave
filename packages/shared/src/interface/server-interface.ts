@@ -27,6 +27,7 @@ import { CurrentUserCrud } from "./crud/current-user";
 import { ItemCrud } from "./crud/items";
 import { NotificationPreferenceCrud } from "./crud/notification-preferences";
 import { OAuthProviderCrud } from "./crud/oauth-providers";
+import { PasskeysCrud } from "./crud/passkeys";
 import { ProjectPermissionsCrud } from "./crud/project-permissions";
 import { SessionsCrud } from "./crud/sessions";
 import { TeamInvitationCrud } from "./crud/team-invitation";
@@ -1176,6 +1177,28 @@ export class HexclaveServerInterface extends HexclaveClientInterface {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ hashed_key: hashedKey, encrypted_value: encryptedValue }),
+      },
+      null,
+    );
+  }
+
+  async listServerPasskeys(userId: string): Promise<PasskeysCrud['Server']['Read'][]> {
+    const response = await this.sendServerRequest(
+      urlString`/passkeys?user_id=${userId}`,
+      {
+        method: "GET",
+      },
+      null,
+    );
+    const result = await response.json() as PasskeysCrud['Server']['List'];
+    return result.items;
+  }
+
+  async deleteServerPasskey(userId: string, passkeyId: string): Promise<void> {
+    await this.sendServerRequest(
+      urlString`/passkeys/${userId}/${passkeyId}`,
+      {
+        method: "DELETE",
       },
       null,
     );

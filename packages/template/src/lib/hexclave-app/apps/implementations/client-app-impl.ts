@@ -6,6 +6,7 @@ import type { CustomerInvoicesListResponse } from "@hexclave/shared/dist/interfa
 import { ItemCrud } from "@hexclave/shared/dist/interface/crud/items";
 import { NotificationPreferenceCrud } from "@hexclave/shared/dist/interface/crud/notification-preferences";
 import { OAuthProviderCrud } from "@hexclave/shared/dist/interface/crud/oauth-providers";
+import { PasskeysCrud } from "@hexclave/shared/dist/interface/crud/passkeys";
 import type { CustomerProductsListResponse } from "@hexclave/shared/dist/interface/crud/products";
 import { TeamApiKeysCrud, UserApiKeysCrud, teamApiKeysCreateOutputSchema, userApiKeysCreateOutputSchema } from "@hexclave/shared/dist/interface/crud/project-api-keys";
 import { ProjectPermissionsCrud } from "@hexclave/shared/dist/interface/crud/project-permissions";
@@ -62,7 +63,7 @@ import { AdminOwnedProject, AdminProjectUpdateOptions, Project, adminProjectCrea
 import { EditableTeamMemberProfile, ListTeamsOptions, ReceivedTeamInvitation, SentTeamInvitation, Team, TeamCreateOptions, TeamList, TeamUpdateOptions, TeamUser, teamCreateOptionsToCrud, teamListFromCrud, teamUpdateOptionsToCrud } from "../../teams";
 import { createTeamIdentityMethods, readTeamSsoProvider } from "../../teams/identity";
 import { buildCliAuthConfirmUrl, getHostedHandlerUrl, isHostedHandlerUrlForProject, resolveHandlerUrls } from "../../url-targets";
-import { ActiveSession, Auth, BaseUser, CurrentUser, InternalUserExtra, OAuthProvider, ProjectCurrentUser, SyncedPartialUser, TokenPartialUser, UserExtra, UserUpdateOptions, userUpdateOptionsToCrud, withUserDestructureGuard } from "../../users";
+import { ActiveSession, Auth, BaseUser, CurrentUser, InternalUserExtra, OAuthProvider, Passkey, ProjectCurrentUser, SyncedPartialUser, TokenPartialUser, UserExtra, UserUpdateOptions, userUpdateOptionsToCrud, withUserDestructureGuard } from "../../users";
 import { StackClientApp, StackClientAppConstructorOptions, StackClientAppJson } from "../interfaces/client-app";
 import { _HexclaveAdminAppImplIncomplete } from "./admin-app-impl";
 import { TokenObject, clientVersion, createCache, createCacheBySession, createEmptyTokenStore, getAnalyticsBaseUrl, getDefaultExtraRequestHeaders, getDefaultProjectId, getDefaultPublishableClientKey, getUrls, resolveApiUrls, resolveConstructorOptions } from "./common";
@@ -602,6 +603,12 @@ export class _HexclaveClientAppImplIncomplete<HasTokenStore extends boolean, Pro
   private readonly _currentUserOAuthProvidersCache = createCacheBySession<[], OAuthProviderCrud['Client']['Read'][]>(
     async (session) => {
       return await this._interface.listOAuthProviders({ user_id: 'me' }, session);
+    }
+  );
+
+  private readonly _currentUserPasskeysCache = createCacheBySession<[], PasskeysCrud['Client']['Read'][]>(
+    async (session) => {
+      return await this._interface.listPasskeys(session);
     }
   );
 
@@ -2337,6 +2344,24 @@ export class _HexclaveClientAppImplIncomplete<HasTokenStore extends boolean, Pro
     };
   }
 
+  protected _clientPasskeyFromCrud(crud: PasskeysCrud['Client']['Read'], session: InternalSession): Passkey {
+    const app = this;
+    return {
+      id: crud.id,
+      userId: crud.user_id,
+      createdAt: new Date(crud.created_at_millis),
+      isSynced: crud.is_synced,
+
+      async delete() {
+        await app._interface.deletePasskey(crud.id, session);
+        await Promise.all([
+          app._currentUserPasskeysCache.refresh([session]),
+          app._refreshUser(session),
+        ]);
+      },
+    };
+  }
+
   protected _clientItemFromCrud(crud: ItemCrud['Client']['Read']): Item {
     const app = this;
     return {
@@ -2878,6 +2903,16 @@ export class _HexclaveClientAppImplIncomplete<HasTokenStore extends boolean, Pro
         return providers.find((p) => p.id === id) ?? null;
       },
 
+      // IF_PLATFORM react-like
+      usePasskeys() {
+        const results = useAsyncCache(app._currentUserPasskeysCache, [session] as const, "user.usePasskeys()");
+        return useMemo(() => results.map((crud) => app._clientPasskeyFromCrud(crud, session)), [results]);
+      },
+      // END_PLATFORM
+      async listPasskeys() {
+        const results = Result.orThrow(await app._currentUserPasskeysCache.getOrWait([session], "write-only"));
+        return results.map((crud) => app._clientPasskeyFromCrud(crud, session));
+      },
       async registerPasskey(options?: { hostname?: string }): Promise<Result<undefined, KnownErrors["PasskeyRegistrationFailed"] | KnownErrors["PasskeyWebAuthnError"]>> {
         const hostname = (await app._getCurrentUrl())?.hostname;
         if (!hostname) {
@@ -2914,7 +2949,10 @@ export class _HexclaveClientAppImplIncomplete<HasTokenStore extends boolean, Pro
 
         const registrationResult = await app._interface.registerPasskey({ credential: attResp, code }, session);
 
-        await app._refreshUser(session);
+        await Promise.all([
+          app._currentUserPasskeysCache.refresh([session]),
+          app._refreshUser(session),
+        ]);
         return registrationResult;
       },
     };
