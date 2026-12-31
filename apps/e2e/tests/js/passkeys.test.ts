@@ -1,29 +1,39 @@
-import type { CurrentUser } from "@hexclave/js";
+import { hexclaveAppInternalsSymbol } from "@hexclave/js";
 import { throwErr } from "@hexclave/shared/dist/utils/errors";
 import { it } from "../helpers";
-import { Auth, backendContext } from "../backend/backend-helpers";
+import { Auth } from "../backend/backend-helpers";
 import { createApp } from "./js-helpers";
 
-// registerPasskey() needs a browser, so passkeys are registered with a software authenticator on the user's session instead
-async function useSessionInBackendHelpers({ apiKey, project }: Awaited<ReturnType<typeof createApp>>, user: CurrentUser) {
-  const { accessToken, refreshToken } = await user.currentSession.getTokens();
-  backendContext.set({
-    projectKeys: { projectId: project.id, publishableClientKey: apiKey.publishableClientKey },
-    userAuth: { accessToken: accessToken ?? undefined, refreshToken: refreshToken ?? undefined },
+// registerPasskey() needs a browser, so passkeys are registered with a software authenticator instead. The requests still
+// go through the SDK, so that these tests also work when only the fallback backend is running
+async function registerPasskey(
+  clientApp: Awaited<ReturnType<typeof createApp>>["clientApp"],
+  options?: Parameters<typeof Auth.Passkey.createAuthenticator>[0],
+) {
+  const post = async (path: string, body: unknown) => {
+    const response = await clientApp[hexclaveAppInternalsSymbol].sendRequest(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    return await response.json();
+  };
+  const { options_json: optionsJson, code } = await post("/auth/passkey/initiate-passkey-registration", {});
+  await post("/auth/passkey/register", {
+    credential: Auth.Passkey.createAuthenticator(options).createCredential(optionsJson.challenge),
+    code,
   });
 }
 
 it("lists, renames, and deletes passkeys on the client and server", async ({ expect }) => {
-  const app = await createApp({ config: { passkeyEnabled: true, credentialEnabled: true } });
-  const { clientApp, serverApp } = app;
+  const { clientApp, serverApp } = await createApp({ config: { passkeyEnabled: true, credentialEnabled: true } });
   await clientApp.signUpWithCredential({ email: "passkeys@example.com", password: "password", noVerificationCallback: true });
   const user = await clientApp.getUser({ or: "throw" });
   const serverUser = await serverApp.getUser(user.id) ?? throwErr("The user was just created, so it must exist");
   expect(await user.listPasskeys()).toEqual([]);
 
-  await useSessionInBackendHelpers(app, user);
-  expect((await Auth.Passkey.createAuthenticator({ synced: true }).register()).status).toBe(200);
-  expect((await Auth.Passkey.createAuthenticator({ synced: false }).register()).status).toBe(200);
+  await registerPasskey(clientApp, { synced: true });
+  await registerPasskey(clientApp, { synced: false });
 
   const passkeys = await user.listPasskeys();
   expect(passkeys).toMatchObject([
@@ -43,12 +53,10 @@ it("lists, renames, and deletes passkeys on the client and server", async ({ exp
 });
 
 it("clears mounted passkey lists when disabling passkey auth", async ({ expect }) => {
-  const app = await createApp({ config: { passkeyEnabled: true, credentialEnabled: true } });
-  const { clientApp } = app;
+  const { clientApp } = await createApp({ config: { passkeyEnabled: true, credentialEnabled: true } });
   await clientApp.signUpWithCredential({ email: "passkeys@example.com", password: "password", noVerificationCallback: true });
   const user = await clientApp.getUser({ or: "throw" });
-  await useSessionInBackendHelpers(app, user);
-  expect((await Auth.Passkey.createAuthenticator().register()).status).toBe(200);
+  await registerPasskey(clientApp);
 
   // Subscribe to the cache like a mounted usePasskeys() does, as caches without subscribers don't refresh
   const cache = Reflect.get(clientApp, "_currentUserPasskeysCache");
@@ -63,13 +71,11 @@ it("clears mounted passkey lists when disabling passkey auth", async ({ expect }
 });
 
 it("does not keep outdated passkey lists cached after mutations", async ({ expect }) => {
-  const app = await createApp({ config: { passkeyEnabled: true, credentialEnabled: true } });
-  const { clientApp } = app;
+  const { clientApp } = await createApp({ config: { passkeyEnabled: true, credentialEnabled: true } });
   await clientApp.signUpWithCredential({ email: "passkeys@example.com", password: "password", noVerificationCallback: true });
   const user = await clientApp.getUser({ or: "throw" });
-  await useSessionInBackendHelpers(app, user);
-  expect((await Auth.Passkey.createAuthenticator().register()).status).toBe(200);
-  expect((await Auth.Passkey.createAuthenticator().register()).status).toBe(200);
+  await registerPasskey(clientApp);
+  await registerPasskey(clientApp);
 
   // Nothing is subscribed here, so a usePasskeys() that mounts after the mutation would read whatever is still cached
   const cache = Reflect.get(clientApp, "_currentUserPasskeysCache");

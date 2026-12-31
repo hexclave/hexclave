@@ -127,6 +127,47 @@ it("should not count passwords and OTPs without a usable sign-in email as remain
   expect((await deletePasskey("me", items[1].id)).status).toBe(200);
 });
 
+it("should not count sign-in methods that the project disabled as remaining sign-in methods", async ({ expect }) => {
+  const { userId } = await signUpWithTwoPasskeys();
+  const { items } = (await listPasskeys()).body;
+  const updateUser = async (body: unknown) => {
+    const response = await niceBackendFetch(`/api/v1/users/${userId}`, { method: "PATCH", accessType: "server", body });
+    expect(response).toMatchObject({ status: 200 });
+  };
+  expect((await deletePasskey("me", items[0].id)).status).toBe(200);
+
+  await Project.updateConfig({ "auth.password.allowSignIn": false });
+  expect((await deletePasskey("me", items[1].id)).status).toBe(400);
+
+  await updateUser({ primary_email_verified: true, otp_auth_enabled: true });
+  await Project.updateConfig({ "auth.otp.allowSignIn": false });
+  expect((await deletePasskey("me", items[1].id)).status).toBe(400);
+
+  const spotify = { type: "spotify", isShared: true, allowSignIn: true, allowConnectedAccounts: true };
+  await Project.updateConfig({ "auth.oauth.providers.spotify": spotify });
+  const linkSpotify = await niceBackendFetch("/api/v1/oauth-providers", {
+    method: "POST",
+    accessType: "server",
+    body: {
+      user_id: userId,
+      provider_config_id: "spotify",
+      account_id: "spotify-account",
+      email: "spotify@example.com",
+      allow_sign_in: true,
+      allow_connected_accounts: true,
+    },
+  });
+  expect(linkSpotify.status).toBe(201);
+  await Project.updateConfig({ "auth.oauth.providers.spotify": { ...spotify, allowSignIn: false } });
+  expect((await deletePasskey("me", items[1].id)).status).toBe(400);
+  await Project.updateConfig({ "auth.oauth.providers.spotify": null });
+  expect((await deletePasskey("me", items[1].id)).status).toBe(400);
+  expect((await listPasskeys()).body.items).toEqual([items[1]]);
+
+  await Project.updateConfig({ "auth.oauth.providers.spotify": spotify });
+  expect((await deletePasskey("me", items[1].id)).status).toBe(200);
+});
+
 it("should delete all passkeys when passkey auth is disabled for the user", async ({ expect }) => {
   await signUpWithTwoPasskeys();
   const response = await niceBackendFetch("/api/v1/users/me", {

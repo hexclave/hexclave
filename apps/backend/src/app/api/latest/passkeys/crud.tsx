@@ -108,17 +108,26 @@ export const passkeysCrudHandlers = createLazyProxy(() => createCrudHandlers(pas
 
       // Users shouldn't lock themselves out, but servers may remove any passkey, eg. if it was compromised
       if (auth.type === 'client') {
+        const authConfig = auth.tenancy.config.auth;
+        const enabledOAuthProviderIds = Object.entries(authConfig.oauth.providers)
+          .filter(([, provider]) => provider.allowSignIn)
+          .map(([providerId]) => providerId);
+        // Auth methods stay on the user when the project disables them or when their sign-in email is disabled, so
+        // their existence alone doesn't mean that the user can still sign in with them
         const usableAuthMethod = await tx.authMethod.findFirst({
           where: {
             tenancyId: auth.tenancy.id,
             projectUserId: params.user_id,
             OR: [
               { passkeyAuthMethod: { isNot: null } },
-              { oauthAuthMethod: { isNot: null } },
+              { oauthAuthMethod: { configOAuthProviderId: { in: enabledOAuthProviderIds } } },
               { externalAuthMethod: { isNot: null } },
-              // Passwords and OTPs stay on the user when their sign-in email is disabled, but can't be used without one
-              { passwordAuthMethod: { isNot: null }, projectUser: { contactChannels: { some: { usedForAuth: "TRUE" } } } },
-              { otpAuthMethod: { isNot: null }, projectUser: { contactChannels: { some: { usedForAuth: "TRUE", isVerified: true } } } },
+              ...authConfig.password.allowSignIn ? [
+                { passwordAuthMethod: { isNot: null }, projectUser: { contactChannels: { some: { usedForAuth: "TRUE" as const } } } },
+              ] : [],
+              ...authConfig.otp.allowSignIn ? [
+                { otpAuthMethod: { isNot: null }, projectUser: { contactChannels: { some: { usedForAuth: "TRUE" as const, isVerified: true } } } },
+              ] : [],
             ],
           },
         });

@@ -746,14 +746,8 @@ export namespace Auth {
 
       return {
         credentialId,
-        async register() {
-          const initiateResponse = await niceBackendFetch("/api/v1/auth/passkey/initiate-passkey-registration", {
-            method: "POST",
-            accessType: "client",
-            body: {},
-          });
-          expect(initiateResponse.status).toBe(200);
-
+        /** Creates the credential to send to /auth/passkey/register, like navigator.credentials.create() in a browser. */
+        createCredential(challenge: string) {
           const authenticatorData = createAuthenticatorData(Buffer.concat([
             Buffer.alloc(16), // AAGUID
             Buffer.from([0, credentialIdBytes.length]),
@@ -770,20 +764,30 @@ export namespace Auth {
             Buffer.from([authenticatorData.length]),
             authenticatorData,
           ]);
+          return {
+            id: credentialId,
+            rawId: credentialId,
+            response: {
+              attestationObject: attestationObject.toString("base64url"),
+              clientDataJSON: createClientData("webauthn.create", challenge).toString("base64url"),
+            },
+            type: "public-key",
+            clientExtensionResults: {},
+          };
+        },
+        async register() {
+          const initiateResponse = await niceBackendFetch("/api/v1/auth/passkey/initiate-passkey-registration", {
+            method: "POST",
+            accessType: "client",
+            body: {},
+          });
+          expect(initiateResponse.status).toBe(200);
+
           return await niceBackendFetch("/api/v1/auth/passkey/register", {
             method: "POST",
             accessType: "client",
             body: {
-              credential: {
-                id: credentialId,
-                rawId: credentialId,
-                response: {
-                  attestationObject: attestationObject.toString("base64url"),
-                  clientDataJSON: createClientData("webauthn.create", initiateResponse.body.options_json.challenge).toString("base64url"),
-                },
-                type: "public-key",
-                clientExtensionResults: {},
-              },
+              credential: this.createCredential(initiateResponse.body.options_json.challenge),
               code: initiateResponse.body.code,
             },
           });

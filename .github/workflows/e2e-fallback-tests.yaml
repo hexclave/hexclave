@@ -206,9 +206,9 @@ jobs:
 
       # Only run JS SDK tests — these exercise the SDK's fallback logic.
       # Backend API tests use direct HTTP calls that don't go through fallback.
-      # Exclude cross-domain-auth which hardcodes the primary URL, and passkeys which registers passkeys with direct HTTP calls.
+      # Exclude cross-domain-auth which hardcodes the primary URL.
       - name: Run SDK fallback tests
-        run: pnpm -w run pre && cd apps/e2e && npx vitest run tests/js/ --exclude '**/{cross-domain-auth,oauth,email-template-existing-project,passkeys}*'
+        run: pnpm -w run pre && cd apps/e2e && npx vitest run tests/js/ --exclude '**/{cross-domain-auth,oauth,email-template-existing-project}*'
 
       - name: Print bulldozer-js diagnostics
         if: ${{ failure() }}
