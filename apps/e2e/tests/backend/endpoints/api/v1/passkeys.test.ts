@@ -15,7 +15,7 @@ async function updatePasskey(userId: string, passkeyId: string, body: unknown, a
 }
 
 async function signUpWithTwoPasskeys() {
-  await Project.createAndSwitch({ config: { passkey_enabled: true } });
+  await Project.createAndSwitch({ config: { passkey_enabled: true, magic_link_enabled: true } });
   const { userId } = await Auth.Password.signUpWithEmail();
   const synced = Auth.Passkey.createAuthenticator({ synced: true });
   const deviceBound = Auth.Passkey.createAuthenticator({ synced: false });
@@ -105,6 +105,26 @@ it("should not let clients delete the last sign-in method", async ({ expect }) =
 
   expect((await deletePasskey(userId, remaining[0].id, "server")).status).toBe(200);
   expect((await listPasskeys(userId, "server")).body.items).toEqual([]);
+});
+
+it("should not count passwords and OTPs without a usable sign-in email as remaining sign-in methods", async ({ expect }) => {
+  const { userId } = await signUpWithTwoPasskeys();
+  const { items } = (await listPasskeys()).body;
+  const updateUser = async (body: unknown) => {
+    const response = await niceBackendFetch(`/api/v1/users/${userId}`, { method: "PATCH", accessType: "server", body });
+    expect(response).toMatchObject({ status: 200 });
+  };
+  expect((await deletePasskey("me", items[0].id)).status).toBe(200);
+
+  await updateUser({ primary_email_auth_enabled: false, otp_auth_enabled: true });
+  expect((await deletePasskey("me", items[1].id)).status).toBe(400);
+
+  // OTPs also require the sign-in email to be verified
+  await updateUser({ password: null, primary_email_auth_enabled: true, primary_email_verified: false });
+  expect((await deletePasskey("me", items[1].id)).status).toBe(400);
+
+  await updateUser({ primary_email_verified: true });
+  expect((await deletePasskey("me", items[1].id)).status).toBe(200);
 });
 
 it("should delete all passkeys when passkey auth is disabled for the user", async ({ expect }) => {

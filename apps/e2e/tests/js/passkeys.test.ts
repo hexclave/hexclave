@@ -79,6 +79,7 @@ it("does not keep outdated passkey lists cached after mutations", async ({ expec
     async () => {
       const [passkey] = await user.listPasskeys();
       await user.update({ passkeyAuthEnabled: false });
+      expect(cache.getIfCached([user._internalSession]).status).toBe("pending");
       await user.listPasskeys();
       // The passkey is already gone, but failed deletions also have to reload the list
       await expect(passkey.delete()).rejects.toThrow();

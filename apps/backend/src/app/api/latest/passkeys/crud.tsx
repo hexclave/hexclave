@@ -108,13 +108,21 @@ export const passkeysCrudHandlers = createLazyProxy(() => createCrudHandlers(pas
 
       // Users shouldn't lock themselves out, but servers may remove any passkey, eg. if it was compromised
       if (auth.type === 'client') {
-        const remainingAuthMethod = await tx.authMethod.findFirst({
+        const usableAuthMethod = await tx.authMethod.findFirst({
           where: {
             tenancyId: auth.tenancy.id,
             projectUserId: params.user_id,
+            OR: [
+              { passkeyAuthMethod: { isNot: null } },
+              { oauthAuthMethod: { isNot: null } },
+              { externalAuthMethod: { isNot: null } },
+              // Passwords and OTPs stay on the user when their sign-in email is disabled, but can't be used without one
+              { passwordAuthMethod: { isNot: null }, projectUser: { contactChannels: { some: { usedForAuth: "TRUE" } } } },
+              { otpAuthMethod: { isNot: null }, projectUser: { contactChannels: { some: { usedForAuth: "TRUE", isVerified: true } } } },
+            ],
           },
         });
-        if (remainingAuthMethod == null) {
+        if (usableAuthMethod == null) {
           throw new StatusError(StatusError.BadRequest, 'You cannot delete this passkey as it is currently your only sign-in method.');
         }
       }
