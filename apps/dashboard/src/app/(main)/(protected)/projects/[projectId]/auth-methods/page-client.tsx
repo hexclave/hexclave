@@ -28,6 +28,7 @@ import {
   MagnifyingGlassIcon,
   PlusCircleIcon,
   PowerIcon,
+  ShieldCheckIcon,
   SignInIcon,
   TrashIcon,
   UserCircleIcon,
@@ -989,16 +990,19 @@ export default function PageClient() {
   const [localPasswordEnabled, setLocalPasswordEnabled] = useState<boolean | undefined>(undefined);
   const [localOtpEnabled, setLocalOtpEnabled] = useState<boolean | undefined>(undefined);
   const [localPasskeyEnabled, setLocalPasskeyEnabled] = useState<boolean | undefined>(undefined);
+  const [localPasskeyCountsAsMfa, setLocalPasskeyCountsAsMfa] = useState<boolean | undefined>(undefined);
 
   const passwordEnabled = localPasswordEnabled ?? config.auth.password.allowSignIn;
   const otpEnabled = localOtpEnabled ?? config.auth.otp.allowSignIn;
   const passkeyEnabled = localPasskeyEnabled ?? config.auth.passkey.allowSignIn;
+  const passkeyCountsAsMfa = localPasskeyCountsAsMfa ?? config.auth.passkey.countsAsMfa;
 
   const authMethodsHasChanges = useMemo(() =>
     localPasswordEnabled !== undefined ||
     localOtpEnabled !== undefined ||
-    localPasskeyEnabled !== undefined,
-  [localPasswordEnabled, localOtpEnabled, localPasskeyEnabled]);
+    localPasskeyEnabled !== undefined ||
+    localPasskeyCountsAsMfa !== undefined,
+  [localPasswordEnabled, localOtpEnabled, localPasskeyEnabled, localPasskeyCountsAsMfa]);
 
   const handleAuthMethodsSave = async () => {
     const configUpdate: Record<string, boolean> = {};
@@ -1011,16 +1015,24 @@ export default function PageClient() {
     if (localPasskeyEnabled !== undefined) {
       configUpdate['auth.passkey.allowSignIn'] = localPasskeyEnabled;
     }
-    await updateConfig({ adminApp: hexclaveAdminApp, configUpdate, pushable: true });
+    if (localPasskeyCountsAsMfa !== undefined) {
+      configUpdate['auth.passkey.countsAsMfa'] = localPasskeyCountsAsMfa;
+    }
+    const updated = await updateConfig({ adminApp: hexclaveAdminApp, configUpdate, pushable: true });
+    if (!updated) {
+      return; // the user cancelled, so keep the unsaved changes
+    }
     setLocalPasswordEnabled(undefined);
     setLocalOtpEnabled(undefined);
     setLocalPasskeyEnabled(undefined);
+    setLocalPasskeyCountsAsMfa(undefined);
   };
 
   const handleAuthMethodsDiscard = () => {
     setLocalPasswordEnabled(undefined);
     setLocalOtpEnabled(undefined);
     setLocalPasskeyEnabled(undefined);
+    setLocalPasskeyCountsAsMfa(undefined);
   };
 
   // ===== SIGN-UP local state =====
@@ -1108,6 +1120,9 @@ export default function PageClient() {
   const onPasskeyChange = (checked: boolean) => {
     setLocalPasskeyEnabled(checked === config.auth.passkey.allowSignIn ? undefined : checked);
   };
+  const onPasskeyCountsAsMfaChange = (checked: boolean) => {
+    setLocalPasskeyCountsAsMfa(checked === config.auth.passkey.countsAsMfa ? undefined : checked);
+  };
   const onAllowSignUpChange = (checked: boolean) => {
     setLocalAllowSignUp(checked === config.auth.allowSignUp ? undefined : checked);
   };
@@ -1140,6 +1155,9 @@ export default function PageClient() {
                 <MethodToggleRow icon={AsteriskIcon} label="Email/password authentication" hint="Classic email + password credentials." checked={passwordEnabled} onCheckedChange={onPasswordChange} density="default" />
                 <MethodToggleRow icon={LinkIcon} label="Magic link (Email OTP)" hint="One-time codes delivered by email." checked={otpEnabled} onCheckedChange={onOtpChange} density="default" />
                 <MethodToggleRow icon={KeyIcon} label="Passkey" hint="Phishing-resistant device-bound credentials." checked={passkeyEnabled} onCheckedChange={onPasskeyChange} density="default" />
+                {passkeyEnabled && (
+                  <MethodToggleRow icon={ShieldCheckIcon} label="Passkeys count as 2FA" hint="Skip the authenticator code when users sign in with a passkey that verified their biometrics or PIN." checked={passkeyCountsAsMfa} onCheckedChange={onPasskeyCountsAsMfaChange} density="default" />
+                )}
               </div>
               <InlineSaveDiscard hasChanges={authMethodsHasChanges} onSave={handleAuthMethodsSave} onDiscard={handleAuthMethodsDiscard} />
 

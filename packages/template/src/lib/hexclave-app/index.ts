@@ -182,6 +182,7 @@ export type {
   CurrentServerUser,
   CurrentUser,
   OAuthProvider,
+  Passkey,
   ServerOAuthProvider,
   ServerUser,
   User

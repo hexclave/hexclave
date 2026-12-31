@@ -37,6 +37,7 @@ const branchSchemaFuzzerConfig = [{
     }],
     passkey: [{
       allowSignIn: [true, false],
+      countsAsMfa: [true, false],
     }],
     oauth: [{
       accountMergeStrategy: ["link_method", "raise_error", "allow_duplicates"],

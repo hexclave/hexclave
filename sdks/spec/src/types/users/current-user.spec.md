@@ -365,6 +365,34 @@ Does not error.
 
 ## Passkey Methods
 
+Users can have multiple passkeys. update({ passkeyAuthEnabled: false }) deletes all of them.
+
+Passkey:
+  id: string
+  userId: string
+  displayName: string | null (from display_name) - null if the user has not named the passkey
+  createdAt: Date (from created_at_millis)
+  isSynced: bool - whether the passkey can be synced across devices, as opposed to being bound to a single device
+  update(data: { displayName?: string | null }): void
+    PATCH /api/v1/passkeys/me/{id} { display_name } [authenticated]
+    displayName must be 1 to 256 characters long. null removes the name, and omitting it leaves it unchanged.
+    Refresh the passkeys cache on success.
+    Does not error.
+  delete(): void
+    DELETE /api/v1/passkeys/me/{id} [authenticated]
+    Refresh the user and passkeys caches, even if the request fails, as the passkey may have been deleted regardless.
+    Fails with a 400 if the passkey is the user's only remaining sign-in method.
+
+
+### listPasskeys()
+
+Returns: Passkey[]
+
+GET /api/v1/passkeys?user_id=me [authenticated]
+
+Does not error.
+
+
 
 ### registerPasskey(options?)  [BROWSER-LIKE]
 
@@ -377,7 +405,10 @@ Implementation:
    Response: { options_json, code }
 2. Replace options_json.rp.id with actual hostname
 3. Call WebAuthn startRegistration(options_json)
+   options_json.excludeCredentials contains the user's existing passkeys, so this fails with a PasskeyWebAuthnError if
+   the authenticator already has one of them.
 4. POST /api/v1/auth/passkey/register { credential, code } [authenticated]
+5. Refresh the user and passkeys caches
 
 Errors:
   PasskeyRegistrationFailed

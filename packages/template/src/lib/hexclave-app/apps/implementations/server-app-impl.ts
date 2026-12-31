@@ -6,6 +6,7 @@ import { ContactChannelsCrud } from "@hexclave/shared/dist/interface/crud/contac
 import { ItemCrud } from "@hexclave/shared/dist/interface/crud/items";
 import { NotificationPreferenceCrud } from "@hexclave/shared/dist/interface/crud/notification-preferences";
 import { OAuthProviderCrud } from "@hexclave/shared/dist/interface/crud/oauth-providers";
+import { PasskeysCrud } from "@hexclave/shared/dist/interface/crud/passkeys";
 import type { CustomerProductsListResponse } from "@hexclave/shared/dist/interface/crud/products";
 import { TeamApiKeysCrud, UserApiKeysCrud, teamApiKeysCreateOutputSchema, userApiKeysCreateOutputSchema } from "@hexclave/shared/dist/interface/crud/project-api-keys";
 import { ProjectPermissionDefinitionsCrud, ProjectPermissionsCrud } from "@hexclave/shared/dist/interface/crud/project-permissions";
@@ -38,7 +39,7 @@ import { scopePasskeyRegistrationToHostname } from "../../passkey-rp-id";
 import { AdminProjectPermissionDefinition, AdminTeamPermission, AdminTeamPermissionDefinition } from "../../permissions";
 import { EditableTeamMemberProfile, ReceivedTeamInvitation, SentTeamInvitation, ServerListTeamsOptions, ServerListUsersOptions, ServerTeam, ServerTeamCreateOptions, ServerTeamUpdateOptions, ServerTeamUser, Team, TeamList, serverTeamCreateOptionsToCrud, serverTeamUpdateOptionsToCrud, teamListFromCrud } from "../../teams";
 import { createTeamIdentityMethods } from "../../teams/identity";
-import { ProjectCurrentServerUser, ServerOAuthProvider, ServerUser, ServerUserCreateOptions, ServerUserUpdateOptions, serverUserCreateOptionsToCrud, serverUserUpdateOptionsToCrud, withUserDestructureGuard } from "../../users";
+import { Passkey, ProjectCurrentServerUser, ServerOAuthProvider, ServerUser, ServerUserCreateOptions, ServerUserUpdateOptions, serverUserCreateOptionsToCrud, serverUserUpdateOptionsToCrud, withUserDestructureGuard } from "../../users";
 import { StackServerAppConstructorOptions } from "../interfaces/server-app";
 import { _HexclaveClientAppImplIncomplete } from "./client-app-impl";
 import { clientVersion, createCache, createCacheBySession, getDefaultExtraRequestHeaders, getDefaultProjectId, getDefaultPublishableClientKey, getDefaultSecretServerKey, resolveApiUrls, resolveConstructorOptions } from "./common";
@@ -266,6 +267,12 @@ export class _HexclaveServerAppImplIncomplete<HasTokenStore extends boolean, Pro
     }
   );
 
+  private readonly _serverPasskeysCache = createCache<[string], PasskeysCrud['Server']['Read'][]>(
+    async ([userId]) => {
+      return await this._interface.listServerPasskeys(userId);
+    }
+  );
+
   private readonly _serverTeamItemsCache = createCache<[string, string], ItemCrud['Client']['Read']>(
     async ([teamId, itemId]) => {
       return await this._interface.getItem({ teamId, itemId }, null, "server");
@@ -463,6 +470,34 @@ export class _HexclaveServerAppImplIncomplete<HasTokenStore extends boolean, Pro
           app._serverOAuthProvidersCache.refresh([crud.user_id]),
           app._serverUserConnectedAccountsCache.refresh([crud.user_id]),
         ]);
+      },
+    };
+  }
+
+  protected _serverPasskeyFromCrud(crud: PasskeysCrud['Server']['Read']): Passkey {
+    const app = this;
+    return {
+      id: crud.id,
+      userId: crud.user_id,
+      displayName: crud.display_name,
+      createdAt: new Date(crud.created_at_millis),
+      isSynced: crud.is_synced,
+
+      async update(data: { displayName?: string | null }) {
+        await app._interface.updateServerPasskey(crud.user_id, crud.id, { display_name: data.displayName });
+        await app._serverPasskeysCache.invalidate([crud.user_id]);
+      },
+
+      async delete() {
+        // Also reload the list if the request fails, as the passkey may have been deleted regardless (eg. if the response was lost)
+        try {
+          await app._interface.deleteServerPasskey(crud.user_id, crud.id);
+        } finally {
+          await Promise.all([
+            app._serverPasskeysCache.invalidate([crud.user_id]),
+            app._serverUserCache.refresh([crud.user_id]),
+          ]);
+        }
       },
     };
   }
@@ -927,6 +962,16 @@ export class _HexclaveServerAppImplIncomplete<HasTokenStore extends boolean, Pro
         const providers = await this.listOAuthProviders();
         return providers.find((p) => p.id === id) ?? null;
       },
+      // IF_PLATFORM react-like
+      usePasskeys() {
+        const results = useAsyncCache(app._serverPasskeysCache, [crud.id] as const, "user.usePasskeys()");
+        return useMemo(() => results.map((passkeyCrud) => app._serverPasskeyFromCrud(passkeyCrud)), [results]);
+      },
+      // END_PLATFORM
+      async listPasskeys() {
+        const results = Result.orThrow(await app._serverPasskeysCache.getOrWait([crud.id], "write-only"));
+        return results.map((passkeyCrud) => app._serverPasskeyFromCrud(passkeyCrud));
+      },
       async registerPasskey(options?: { hostname?: string }): Promise<Result<undefined, KnownErrors["PasskeyRegistrationFailed"] | KnownErrors["PasskeyWebAuthnError"]>> {
         const hostname = options?.hostname || (await app._getCurrentUrl())?.hostname;
         if (!hostname) {
@@ -969,7 +1014,10 @@ export class _HexclaveServerAppImplIncomplete<HasTokenStore extends boolean, Pro
 
         const registrationResult = await app._interface.registerPasskey({ credential: attResp, code }, tempSession);
 
-        await app._serverUserCache.refresh([crud.id]);
+        await Promise.all([
+          app._serverPasskeysCache.invalidate([crud.id]),
+          app._serverUserCache.refresh([crud.id]),
+        ]);
         return registrationResult;
       },
       ...app._createServerCustomer(crud.id, "user"),
@@ -1822,6 +1870,7 @@ export class _HexclaveServerAppImplIncomplete<HasTokenStore extends boolean, Pro
       this._serverUsersCache.refreshWhere(() => true),
       this._serverContactChannelsCache.refreshWhere(() => true),
       this._serverOAuthProvidersCache.refreshWhere(() => true),
+      this._serverPasskeysCache.invalidateWhere(() => true),
       this._serverUserConnectedAccountsCache.refreshWhere(() => true),
     ]);
   }

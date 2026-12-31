@@ -12,8 +12,8 @@ import { RegistrationResponseJSON } from "@hexclave/shared/dist/utils/passkey";
 export const registerVerificationCodeHandler = createVerificationCodeHandler({
   metadata: {
     post: {
-      summary: "Set a new passkey",
-      description: "Sign in with a passkey",
+      summary: "Register a new passkey",
+      description: "Add a passkey to the current user",
       tags: ["Passkey"],
       hidden: true,
     }
@@ -80,69 +80,47 @@ export const registerVerificationCodeHandler = createVerificationCodeHandler({
     }
 
     const registrationInfo = verification.registrationInfo;
+    const credentialId = registrationInfo.credential.id;
     const prisma = await getPrismaClientForTenancy(tenancy);
 
     await retryTransaction(prisma, async (tx) => {
-      const authMethods = await tx.passkeyAuthMethod.findMany({
+      // Sign-in looks up the user by credential ID, so it must not be registered twice, not even by different users.
+      // The transaction is serializable so that this also holds for concurrent registrations. We can't rely on a unique
+      // index instead, as we used to not check for duplicates, so existing rows may violate it.
+      const existingPasskey = await tx.passkeyAuthMethod.findFirst({
         where: {
           tenancyId: tenancy.id,
-          projectUserId: user.id,
+          credentialId,
         },
       });
+      if (existingPasskey != null) {
+        throw new KnownErrors.PasskeyRegistrationFailed("This passkey is already registered");
+      }
 
-      if (authMethods.length > 1) {
-        // We do not support multiple passkeys per user yet
-        throw new HexclaveAssertionError("User has multiple passkey auth methods.", {
+      await tx.authMethod.create({
+        data: {
           tenancyId: tenancy.id,
           projectUserId: user.id,
-        });
-      }
-
-      if (authMethods.length === 0) {
-        // Create new passkey auth method
-        await tx.authMethod.create({
-          data: {
-            tenancyId: tenancy.id,
-            projectUserId: user.id,
-            passkeyAuthMethod: {
-              create: {
-                publicKey: Buffer.from(registrationInfo.credential.publicKey).toString('base64url'),
-                projectUserId: user.id,
-                userHandle: registrationInfo.credential.id,
-                credentialId: registrationInfo.credential.id,
-                transports: registrationInfo.credential.transports,
-                credentialDeviceType: registrationInfo.credentialDeviceType,
-                counter: registrationInfo.credential.counter,
-              }
-            }
-          }
-        });
-      } else {
-        // Update existing passkey auth method
-        await tx.passkeyAuthMethod.update({
-          where: {
-            tenancyId_projectUserId: {
-              tenancyId: tenancy.id,
+          passkeyAuthMethod: {
+            create: {
+              publicKey: Buffer.from(registrationInfo.credential.publicKey).toString('base64url'),
               projectUserId: user.id,
+              userHandle: credentialId,
+              credentialId,
+              transports: registrationInfo.credential.transports,
+              credentialDeviceType: registrationInfo.credentialDeviceType,
+              counter: registrationInfo.credential.counter,
             }
-          },
-          data: {
-            publicKey: Buffer.from(registrationInfo.credential.publicKey).toString('base64url'),
-            userHandle: registrationInfo.credential.id,
-            credentialId: registrationInfo.credential.id,
-            transports: registrationInfo.credential.transports,
-            credentialDeviceType: registrationInfo.credentialDeviceType,
-            counter: registrationInfo.credential.counter,
           }
-        });
-      }
-    });
+        }
+      });
+    }, { level: "serializable" });
 
     return {
       statusCode: 200,
       bodyType: "json",
       body: {
-        user_handle: registrationInfo.credential.id,
+        user_handle: credentialId,
       },
     };
   },

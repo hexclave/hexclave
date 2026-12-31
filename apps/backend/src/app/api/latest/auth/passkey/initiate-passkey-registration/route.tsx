@@ -1,3 +1,4 @@
+import { getPrismaClientForTenancy } from "@/prisma-client";
 import { createSmartRouteHandler } from "@/route-handlers/smart-route-handler";
 import {
   generateRegistrationOptions,
@@ -39,14 +40,24 @@ export const POST = createSmartRouteHandler({
 
     const REGISTRATION_TIMEOUT_MS = 60000;
 
+    const prisma = await getPrismaClientForTenancy(tenancy);
+    const existingPasskeys = await prisma.passkeyAuthMethod.findMany({
+      where: {
+        tenancyId: tenancy.id,
+        projectUserId: user.id,
+      },
+    });
+
     const opts: GenerateRegistrationOptionsOpts = {
       rpName: tenancy.project.display_name,
       rpID: "THIS_VALUE_WILL_BE_REPLACED.example.com", // HACK: will be overridden in the frontend to be the actual domain, this is a temporary solution until we have a primary authentication domain
-      // Here we set the userId to the user's id, this will cause to have the browser always store only one passkey per user! (browser stores one passkey per userId/rpID pair)
+      // An authenticator stores at most one passkey per userID/rpID pair, so a user can have multiple passkeys, but only one per authenticator
       userID: isoUint8Array.fromUTF8String(user.id),
       userName: user.display_name || user.primary_email || "Hexclave User",
       challenge: getEnvVariable("STACK_ENABLE_HARDCODED_PASSKEY_CHALLENGE_FOR_TESTING", "") ? isoUint8Array.fromUTF8String("MOCK") : undefined,
       userDisplayName: user.display_name || user.primary_email || "Hexclave User",
+      // Without this, registering again on the same authenticator would replace its passkey and leave the old one orphaned in our database
+      excludeCredentials: existingPasskeys.map((passkey) => ({ id: passkey.credentialId })),
       // Force passkey (discoverable/resident)
       authenticatorSelection: {
         residentKey: 'required',

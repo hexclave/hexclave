@@ -1,7 +1,8 @@
 /* cSpell:disable */
 
+import { describe, expect } from "vitest";
 import { it } from "../../../../../../helpers";
-import { Auth, niceBackendFetch, Project } from "../../../../../backend-helpers";
+import { Auth, backendContext, niceBackendFetch, Project } from "../../../../../backend-helpers";
 
 
 it("should allow initiating passkey authentication", async ({ expect }) => {
@@ -133,3 +134,40 @@ it("should fail if passkey does not exist", async ({ expect }) => {
   `);
 });
 
+
+describe("with TOTP MFA enabled", () => {
+  const setup = async (options: { countsAsMfa: boolean, userVerified: boolean }) => {
+    await Project.createAndSwitch({ config: { passkey_enabled: true, credential_enabled: true } });
+    if (options.countsAsMfa) {
+      await Project.updateConfig({ "auth.passkey.countsAsMfa": true });
+    }
+    const { userId, password } = await Auth.Password.signUpWithEmail();
+    const authenticator = Auth.Passkey.createAuthenticator({ userVerified: options.userVerified });
+    expect((await authenticator.register()).status).toBe(200);
+    await Auth.Mfa.setupTotpMfa();
+    await Auth.signOut();
+    return { userId, password, authenticator };
+  };
+
+  it("should require a TOTP by default", async ({ expect }) => {
+    const { authenticator } = await setup({ countsAsMfa: false, userVerified: true });
+    expect((await authenticator.signIn()).body.code).toBe("MULTI_FACTOR_AUTHENTICATION_REQUIRED");
+  });
+
+  it("should only skip the TOTP for passkey sign-ins if passkeys count as MFA", async ({ expect }) => {
+    const { userId, password, authenticator } = await setup({ countsAsMfa: true, userVerified: true });
+    expect(await authenticator.signIn()).toMatchObject({ status: 200, body: { user_id: userId } });
+
+    const passwordResponse = await niceBackendFetch("/api/v1/auth/password/sign-in", {
+      method: "POST",
+      accessType: "client",
+      body: { email: backendContext.value.mailbox.emailAddress, password },
+    });
+    expect(passwordResponse.body.code).toBe("MULTI_FACTOR_AUTHENTICATION_REQUIRED");
+  });
+
+  it("should still require a TOTP if the authenticator did not verify the user", async ({ expect }) => {
+    const { authenticator } = await setup({ countsAsMfa: true, userVerified: false });
+    expect((await authenticator.signIn()).body.code).toBe("MULTI_FACTOR_AUTHENTICATION_REQUIRED");
+  });
+});

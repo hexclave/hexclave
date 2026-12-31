@@ -917,6 +917,9 @@ model PasskeyAuthMethod {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  // set by the user to tell their passkeys apart
+  displayName String?
+
   credentialId         String
   publicKey            String
   userHandle           String
@@ -928,8 +931,7 @@ model PasskeyAuthMethod {
   projectUser ProjectUser @relation(fields: [tenancyId, projectUserId], references: [tenancyId, projectUserId], onDelete: Cascade)
 
   @@id([tenancyId, authMethodId])
-  // a user can only have one password auth method
-  @@unique([tenancyId, projectUserId])
+  @@index([tenancyId, projectUserId])
 }
 
 // This connects to projectUserOauthAccount, which might be shared between auth method and connected account.

@@ -126,6 +126,8 @@ Use `useUser()` to get `CurrentUser` (client). Use `hexclaveServerApp.getUser()`
   useOAuthProviders(): OAuthProvider[]; //$stack-link-to:#currentuseruseoauthproviders
 
   registerPasskey([options]): Promise<Result<...>>; //$stack-link-to:#currentuserregisterpasskey
+  listPasskeys(): Promise<Passkey[]>; //$stack-link-to:#currentuserlistpasskeys
+  usePasskeys(): Passkey[]; //$stack-link-to:#currentuserusepasskeys
   getActiveSessions(): Promise<ActiveSession[]>; //$stack-link-to:#currentusergetactivesessions
   revokeSession(sessionId): Promise<void>; //$stack-link-to:#currentuserrevokesession
 
@@ -455,7 +457,7 @@ Use `useUser()` to get `CurrentUser` (client). Use `hexclaveServerApp.getUser()`
             </ParamField>
 
             <ParamField body="passkeyAuthEnabled" type="boolean">
-              Whether to enable passkey authentication.
+              Set to `false` to delete all of the user's passkeys. Cannot be set to `true`; use `registerPasskey()` instead.
             </ParamField>
 
             <ParamField body="primaryEmail" type="string | null">
@@ -1755,7 +1757,7 @@ Use `useUser()` to get `CurrentUser` (client). Use `hexclaveServerApp.getUser()`
 <CurrentUserSection type="currentUser" property="registerPasskey" signature="[options]" defaultOpen={false}>
   <MethodLayout>
     <MethodContent>
-      Registers a passkey for the user for passwordless authentication.
+      Registers a passkey for the user for passwordless authentication. Users can have multiple passkeys.
 
       <ContentSection title="Parameters">
         <ParamField body="options.hostname" type="string">
@@ -1772,6 +1774,44 @@ Use `useUser()` to get `CurrentUser` (client). Use `hexclaveServerApp.getUser()`
         declare function registerPasskey(options?: {
           hostname?: string;
         }): Promise<Result<undefined, KnownErrors["PasskeyRegistrationFailed"] | KnownErrors["PasskeyWebAuthnError"]>>;
+        ```
+      </AsideSection>
+    </MethodAside>
+
+  </MethodLayout>
+</CurrentUserSection>
+
+<CurrentUserSection type="currentUser" property="listPasskeys" defaultOpen={false}>
+  <MethodLayout>
+    <MethodContent>
+      Lists the user's passkeys. Each passkey has an `id`, a `userId`, a `displayName` (`null` if the user has not named it), a `createdAt` date, and an `isSynced` flag that tells whether it can be synced across devices. Use `update({ displayName })` to rename a passkey, or `delete()` to remove it.
+
+      <MethodReturns type="Promise<Passkey[]>" />
+    </MethodContent>
+
+    <MethodAside>
+      <AsideSection title="Signature">
+        ```typescript
+        declare function listPasskeys(): Promise<Passkey[]>;
+        ```
+      </AsideSection>
+    </MethodAside>
+
+  </MethodLayout>
+</CurrentUserSection>
+
+<CurrentUserSection type="currentUser" property="usePasskeys" defaultOpen={false}>
+  <MethodLayout>
+    <MethodContent>
+      React hook version of `listPasskeys()`.
+
+      <MethodReturns type="Passkey[]" />
+    </MethodContent>
+
+    <MethodAside>
+      <AsideSection title="Signature">
+        ```typescript
+        declare function usePasskeys(): Passkey[];
         ```
       </AsideSection>
     </MethodAside>

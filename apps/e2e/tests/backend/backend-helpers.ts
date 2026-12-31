@@ -10,7 +10,7 @@ import { filterUndefined, omit } from "@hexclave/shared/dist/utils/objects";
 import { wait } from "@hexclave/shared/dist/utils/promises";
 import { nicify } from "@hexclave/shared/dist/utils/strings";
 import * as jose from "jose";
-import { createHash, createHmac, randomUUID } from "node:crypto";
+import { createHash, createHmac, generateKeyPairSync, randomBytes, randomUUID, sign } from "node:crypto";
 import { expect } from "vitest";
 import { Context, Mailbox, NiceRequestInit, NiceResponse, STACK_BACKEND_BASE_URL, STACK_INTERNAL_PROJECT_ADMIN_KEY, STACK_INTERNAL_PROJECT_CLIENT_KEY, STACK_INTERNAL_PROJECT_ID, STACK_INTERNAL_PROJECT_SERVER_KEY, STACK_SVIX_SERVER_URL, generatedEmailSuffix, localRedirectUrl, niceFetch, updateCookiesFromResponse } from "../helpers";
 import { localhostUrl, withPortPrefix } from "../helpers/ports";
@@ -710,7 +710,122 @@ export namespace Auth {
   }
 
   export namespace Passkey {
+    /**
+     * Creates a software authenticator holding a single, freshly generated passkey.
+     *
+     * `userVerified` is whether the authenticator claims to have verified the user's biometrics or PIN, and `synced`
+     * whether the passkey is eligible to be synced across devices.
+     */
+    export function createAuthenticator(options: { userVerified?: boolean, synced?: boolean } = {}) {
+      const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+      const { x, y } = publicKey.export({ format: "jwk" });
+      const publicKeyX = Buffer.from(x ?? throwErr("EC public keys always have an x coordinate"), "base64url");
+      const publicKeyY = Buffer.from(y ?? throwErr("EC public keys always have a y coordinate"), "base64url");
+      const credentialIdBytes = randomBytes(16);
+      const credentialId = credentialIdBytes.toString("base64url");
 
+      // See https://www.w3.org/TR/webauthn-2/#sctn-authenticator-data
+      const createAuthenticatorData = (attestedCredentialData?: Buffer) => {
+        const flags = 0x01 // user present
+          | ((options.userVerified ?? true) ? 0x04 : 0)
+          | ((options.synced ?? true) ? 0x08 : 0)
+          | (attestedCredentialData ? 0x40 : 0);
+        return Buffer.concat([
+          createHash("sha256").update("localhost").digest(),
+          Buffer.from([flags]),
+          Buffer.alloc(4), // signature counter
+          attestedCredentialData ?? Buffer.alloc(0),
+        ]);
+      };
+      const createClientData = (type: "webauthn.create" | "webauthn.get", challenge: string) => Buffer.from(JSON.stringify({
+        type,
+        challenge,
+        origin: "http://localhost:8103",
+        crossOrigin: false,
+      }));
+
+      /** Creates the credential to send to /auth/passkey/register, like navigator.credentials.create() in a browser. */
+      const createCredential = (challenge: string) => {
+        const authenticatorData = createAuthenticatorData(Buffer.concat([
+          Buffer.alloc(16), // AAGUID
+          Buffer.from([0, credentialIdBytes.length]),
+          credentialIdBytes,
+          // CBOR-encoded COSE key: { 1 (kty): 2 (EC2), 3 (alg): -7 (ES256), -1 (crv): 1 (P-256), -2: x, -3: y }
+          Buffer.from("a5010203262001215820", "hex"),
+          publicKeyX,
+          Buffer.from("225820", "hex"),
+          publicKeyY,
+        ]));
+        // CBOR-encoded { fmt: "none", attStmt: {}, authData: <authenticatorData> }
+        const attestationObject = Buffer.concat([
+          Buffer.from("a363666d74646e6f6e656761747453746d74a068617574684461746158", "hex"),
+          Buffer.from([authenticatorData.length]),
+          authenticatorData,
+        ]);
+        return {
+          id: credentialId,
+          rawId: credentialId,
+          response: {
+            attestationObject: attestationObject.toString("base64url"),
+            clientDataJSON: createClientData("webauthn.create", challenge).toString("base64url"),
+          },
+          type: "public-key",
+          clientExtensionResults: {},
+        };
+      };
+
+      return {
+        credentialId,
+        createCredential,
+        async register() {
+          const initiateResponse = await niceBackendFetch("/api/v1/auth/passkey/initiate-passkey-registration", {
+            method: "POST",
+            accessType: "client",
+            body: {},
+          });
+          expect(initiateResponse.status).toBe(200);
+
+          return await niceBackendFetch("/api/v1/auth/passkey/register", {
+            method: "POST",
+            accessType: "client",
+            body: {
+              credential: createCredential(initiateResponse.body.options_json.challenge),
+              code: initiateResponse.body.code,
+            },
+          });
+        },
+        async signIn() {
+          const initiateResponse = await niceBackendFetch("/api/v1/auth/passkey/initiate-passkey-authentication", {
+            method: "POST",
+            accessType: "client",
+            body: {},
+          });
+          expect(initiateResponse.status).toBe(200);
+
+          const authenticatorData = createAuthenticatorData();
+          const clientData = createClientData("webauthn.get", initiateResponse.body.options_json.challenge);
+          const signature = sign("sha256", Buffer.concat([authenticatorData, createHash("sha256").update(clientData).digest()]), privateKey);
+          return await niceBackendFetch("/api/v1/auth/passkey/sign-in", {
+            method: "POST",
+            accessType: "client",
+            body: {
+              authentication_response: {
+                id: credentialId,
+                rawId: credentialId,
+                response: {
+                  authenticatorData: authenticatorData.toString("base64url"),
+                  clientDataJSON: clientData.toString("base64url"),
+                  signature: signature.toString("base64url"),
+                },
+                type: "public-key",
+                clientExtensionResults: {},
+              },
+              code: initiateResponse.body.code,
+            },
+          });
+        },
+      };
+    }
 
     export async function register() {
       const initiateRegistrationRes = await Auth.Passkey.initiateRegistration();

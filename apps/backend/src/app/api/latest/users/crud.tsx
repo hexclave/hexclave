@@ -999,7 +999,6 @@ export const usersCrudHandlers = createLazyProxy(() => createCrudHandlers(usersC
       const primaryEmailContactChannel = oldUser.contactChannels.find((c) => c.type === 'EMAIL' && c.isPrimary);
       const otpAuth = oldUser.authMethods.find((m) => m.otpAuthMethod)?.otpAuthMethod;
       const passwordAuth = oldUser.authMethods.find((m) => m.passwordAuthMethod)?.passwordAuthMethod;
-      const passkeyAuth = oldUser.authMethods.find((m) => m.passkeyAuthMethod)?.passkeyAuthMethod;
 
       // Use the explicitly provided primaryEmail if set (even if null), otherwise fall back to existing
       const effectivePrimaryEmail = primaryEmail !== undefined ? primaryEmail : (primaryEmailContactChannel?.value ?? null);
@@ -1164,17 +1163,14 @@ export const usersCrudHandlers = createLazyProxy(() => createCrudHandlers(usersC
           // Here to update the ui for the settings page.
           // The passkey auth method is created in the registerPasskey endpoint!
         } else {
-          // Case: passkey_auth_enabled is set to false. This is how we delete the passkey auth method.
-          if (passkeyAuth) {
-            await tx.authMethod.delete({
-              where: {
-                tenancyId_id: {
-                  tenancyId: auth.tenancy.id,
-                  id: passkeyAuth.authMethodId,
-                },
-              },
-            });
-          }
+          // Case: passkey_auth_enabled is set to false. This deletes all of the user's passkeys.
+          await tx.authMethod.deleteMany({
+            where: {
+              tenancyId: auth.tenancy.id,
+              projectUserId: params.user_id,
+              passkeyAuthMethod: { isNot: null },
+            },
+          });
         }
       }
 

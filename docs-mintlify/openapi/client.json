@@ -3401,6 +3401,260 @@
         }
       }
     },
+    "/passkeys": {
+      "get": {
+        "summary": "List passkeys",
+        "description": "Retrieves a list of all passkeys for the current user. `user_id` must be `me` or the ID of the current user.",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ],
+        "tags": [
+          "Passkey"
+        ],
+        "x-full-url": "https://api.hexclave.com/api/v1/passkeys",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "example": "b3d396b8-c574-4c80-97b3-50031675ceb2",
+                            "description": "The unique identifier of the passkey"
+                          },
+                          "user_id": {
+                            "type": "string",
+                            "example": "3241a285-8329-4d69-8f3d-316e08cf140c",
+                            "description": "The unique identifier of the user"
+                          },
+                          "display_name": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "example": "Work laptop",
+                            "description": "Human-readable passkey display name. This is not a unique identifier. `null` if the user has not named it."
+                          },
+                          "created_at_millis": {
+                            "type": "number",
+                            "example": 1630000000000,
+                            "description": "The time the passkey was registered, in milliseconds since epoch"
+                          },
+                          "is_synced": {
+                            "type": "boolean",
+                            "example": true,
+                            "description": "Whether the passkey can be synced across devices (eg. by a password manager), as opposed to being bound to a single device (eg. a hardware security key)"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "user_id",
+                          "display_name",
+                          "created_at_millis",
+                          "is_synced"
+                        ]
+                      }
+                    },
+                    "pagination": {
+                      "type": "object",
+                      "properties": {
+                        "next_cursor": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "example": "b3d396b8-c574-4c80-97b3-50031675ceb2",
+                          "description": "The cursor to fetch the next page of results. null if there is no next page."
+                        }
+                      },
+                      "required": []
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/passkeys/{user_id}/{passkey_id}": {
+      "delete": {
+        "summary": "Delete a passkey",
+        "description": "Removes a passkey for a given user. The user will no longer be able to sign in with it. Clients cannot delete the user's only remaining sign-in method.",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "example": "3241a285-8329-4d69-8f3d-316e08cf140c",
+              "description": "The ID of the user, or the special value `me` for the currently authenticated user"
+            },
+            "description": "The ID of the user, or the special value `me` for the currently authenticated user",
+            "required": true
+          },
+          {
+            "name": "passkey_id",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "example": "b3d396b8-c574-4c80-97b3-50031675ceb2",
+              "description": "The unique identifier of the passkey"
+            },
+            "description": "The unique identifier of the passkey",
+            "required": true
+          }
+        ],
+        "tags": [
+          "Passkey"
+        ],
+        "x-full-url": "https://api.hexclave.com/api/v1/passkeys/{user_id}/{passkey_id}",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "description": "Always equal to true.",
+                      "example": true
+                    }
+                  },
+                  "required": [
+                    "success"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "summary": "Update a passkey",
+        "description": "Updates a passkey for a given user. Only the values provided will be updated.",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "example": "3241a285-8329-4d69-8f3d-316e08cf140c",
+              "description": "The ID of the user, or the special value `me` for the currently authenticated user"
+            },
+            "description": "The ID of the user, or the special value `me` for the currently authenticated user",
+            "required": true
+          },
+          {
+            "name": "passkey_id",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "example": "b3d396b8-c574-4c80-97b3-50031675ceb2",
+              "description": "The unique identifier of the passkey"
+            },
+            "description": "The unique identifier of the passkey",
+            "required": true
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "display_name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "example": "Work laptop",
+                    "description": "Human-readable passkey display name. This is not a unique identifier. `null` if the user has not named it."
+                  }
+                },
+                "example": {
+                  "display_name": "Work laptop"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Passkey"
+        ],
+        "x-full-url": "https://api.hexclave.com/api/v1/passkeys/{user_id}/{passkey_id}",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "example": "b3d396b8-c574-4c80-97b3-50031675ceb2",
+                      "description": "The unique identifier of the passkey"
+                    },
+                    "user_id": {
+                      "type": "string",
+                      "example": "3241a285-8329-4d69-8f3d-316e08cf140c",
+                      "description": "The unique identifier of the user"
+                    },
+                    "display_name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "example": "Work laptop",
+                      "description": "Human-readable passkey display name. This is not a unique identifier. `null` if the user has not named it."
+                    },
+                    "created_at_millis": {
+                      "type": "number",
+                      "example": 1630000000000,
+                      "description": "The time the passkey was registered, in milliseconds since epoch"
+                    },
+                    "is_synced": {
+                      "type": "boolean",
+                      "example": true,
+                      "description": "Whether the passkey can be synced across devices (eg. by a password manager), as opposed to being bound to a single device (eg. a hardware security key)"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "user_id",
+                    "display_name",
+                    "created_at_millis",
+                    "is_synced"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/auth/password/reset": {
       "post": {
         "summary": "Reset password with a code",
