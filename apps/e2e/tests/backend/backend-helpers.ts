@@ -744,37 +744,39 @@ export namespace Auth {
         crossOrigin: false,
       }));
 
+      /** Creates the credential to send to /auth/passkey/register, like navigator.credentials.create() in a browser. */
+      const createCredential = (challenge: string) => {
+        const authenticatorData = createAuthenticatorData(Buffer.concat([
+          Buffer.alloc(16), // AAGUID
+          Buffer.from([0, credentialIdBytes.length]),
+          credentialIdBytes,
+          // CBOR-encoded COSE key: { 1 (kty): 2 (EC2), 3 (alg): -7 (ES256), -1 (crv): 1 (P-256), -2: x, -3: y }
+          Buffer.from("a5010203262001215820", "hex"),
+          publicKeyX,
+          Buffer.from("225820", "hex"),
+          publicKeyY,
+        ]));
+        // CBOR-encoded { fmt: "none", attStmt: {}, authData: <authenticatorData> }
+        const attestationObject = Buffer.concat([
+          Buffer.from("a363666d74646e6f6e656761747453746d74a068617574684461746158", "hex"),
+          Buffer.from([authenticatorData.length]),
+          authenticatorData,
+        ]);
+        return {
+          id: credentialId,
+          rawId: credentialId,
+          response: {
+            attestationObject: attestationObject.toString("base64url"),
+            clientDataJSON: createClientData("webauthn.create", challenge).toString("base64url"),
+          },
+          type: "public-key",
+          clientExtensionResults: {},
+        };
+      };
+
       return {
         credentialId,
-        /** Creates the credential to send to /auth/passkey/register, like navigator.credentials.create() in a browser. */
-        createCredential(challenge: string) {
-          const authenticatorData = createAuthenticatorData(Buffer.concat([
-            Buffer.alloc(16), // AAGUID
-            Buffer.from([0, credentialIdBytes.length]),
-            credentialIdBytes,
-            // CBOR-encoded COSE key: { 1 (kty): 2 (EC2), 3 (alg): -7 (ES256), -1 (crv): 1 (P-256), -2: x, -3: y }
-            Buffer.from("a5010203262001215820", "hex"),
-            publicKeyX,
-            Buffer.from("225820", "hex"),
-            publicKeyY,
-          ]));
-          // CBOR-encoded { fmt: "none", attStmt: {}, authData: <authenticatorData> }
-          const attestationObject = Buffer.concat([
-            Buffer.from("a363666d74646e6f6e656761747453746d74a068617574684461746158", "hex"),
-            Buffer.from([authenticatorData.length]),
-            authenticatorData,
-          ]);
-          return {
-            id: credentialId,
-            rawId: credentialId,
-            response: {
-              attestationObject: attestationObject.toString("base64url"),
-              clientDataJSON: createClientData("webauthn.create", challenge).toString("base64url"),
-            },
-            type: "public-key",
-            clientExtensionResults: {},
-          };
-        },
+        createCredential,
         async register() {
           const initiateResponse = await niceBackendFetch("/api/v1/auth/passkey/initiate-passkey-registration", {
             method: "POST",
@@ -787,7 +789,7 @@ export namespace Auth {
             method: "POST",
             accessType: "client",
             body: {
-              credential: this.createCredential(initiateResponse.body.options_json.challenge),
+              credential: createCredential(initiateResponse.body.options_json.challenge),
               code: initiateResponse.body.code,
             },
           });
